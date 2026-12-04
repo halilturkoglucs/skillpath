@@ -1,0 +1,353 @@
+defmodule SkillPathWeb.ProfileComponents do
+  @moduledoc "Sections of the profile page."
+  use SkillPathWeb, :html
+
+  alias SkillPath.Profiles
+  alias SkillPath.Profiles.Goal
+  alias SkillPath.Profiles.GoalTemplates
+  alias SkillPath.Profiles.Level
+  alias SkillPath.Profiles.PlanGoal
+  alias SkillPath.Profiles.Preferences
+
+  attr :profile, :map, required: true
+  attr :form, :map, required: true
+  attr :editing, :boolean, required: true
+
+  def profile_header(assigns) do
+    ~H"""
+    <section class="card bg-base-200">
+      <div class="card-body">
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <h1 class="text-2xl font-semibold">{@profile.name}</h1>
+            <p class="text-sm text-base-content/70">
+              Home stack: {@profile.home_stack || "not set"} · {@profile.years_experience} years · {@profile.hours_per_week} h/week{deadline_text(
+                @profile.deadline
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            class="btn btn-sm btn-ghost"
+            phx-click="toggle_basics"
+            id="toggle-basics"
+          >
+            <.icon name="hero-pencil-square" class="size-4" /> {if @editing, do: "Close", else: "Edit"}
+          </button>
+        </div>
+        <.form
+          :if={@editing}
+          for={@form}
+          id="basics-form"
+          phx-submit="save_basics"
+          class="grid gap-x-4 sm:grid-cols-2"
+        >
+          <.input field={@form[:name]} label="Name" />
+          <.input field={@form[:home_stack]} label="Home stack" />
+          <.input field={@form[:years_experience]} type="number" label="Years of experience" />
+          <.input field={@form[:hours_per_week]} type="number" label="Hours per week" />
+          <.input field={@form[:deadline]} type="date" label="Deadline (optional)" />
+          <div class="flex items-end pb-2">
+            <.button variant="primary" phx-disable-with="Saving...">Save</.button>
+          </div>
+        </.form>
+      </div>
+    </section>
+    """
+  end
+
+  defp deadline_text(nil), do: ""
+  defp deadline_text(date), do: " · deadline #{Calendar.strftime(date, "%d %b %Y")}"
+
+  attr :profile, :map, required: true
+  attr :query, :string, required: true
+  attr :results, :list, required: true
+  attr :new_level, :atom, required: true
+  attr :exact_match?, :boolean, required: true, doc: "the query already names a catalog skill or alias"
+
+  def skills_card(assigns) do
+    ~H"""
+    <section class="card bg-base-100 border border-base-300" id="skills-card">
+      <div class="card-body">
+        <h2 class="card-title text-base">
+          <.icon name="hero-academic-cap" class="size-5" /> Current skills
+          <span class="badge badge-ghost">{length(@profile.skills)}</span>
+        </h2>
+
+        <form id="skill-search" phx-change="search_skill" phx-submit="search_skill" class="flex gap-2">
+          <input
+            type="search"
+            name="q"
+            value={@query}
+            placeholder="Search skills, e.g. postgres, react, k8s"
+            phx-debounce="200"
+            autocomplete="off"
+            class="input input-sm flex-1"
+          />
+          <select name="level" class="select select-sm w-36">
+            {Phoenix.HTML.Form.options_for_select(Level.options(), @new_level)}
+          </select>
+        </form>
+
+        <div :if={@query != ""} id="skill-results" class="flex flex-wrap gap-2">
+          <button
+            :for={skill <- @results}
+            type="button"
+            class="btn btn-xs btn-outline"
+            phx-click="add_skill"
+            phx-value-id={skill.id}
+            id={"add-skill-#{skill.id}"}
+          >
+            <.icon name="hero-plus" class="size-3" /> {skill.name}
+          </button>
+          <button
+            :if={not @exact_match?}
+            type="button"
+            class="btn btn-xs btn-ghost"
+            phx-click="add_custom_skill"
+            id="add-custom-skill"
+          >
+            <.icon name="hero-sparkles" class="size-3" /> Add "{String.trim(@query)}" as a new skill
+          </button>
+        </div>
+
+        <div :if={@profile.skills == []} class="text-sm text-base-content/60">
+          No skills yet. Search above to add them; import from a CV, CSV or GitHub is coming next.
+        </div>
+
+        <table :if={@profile.skills != []} class="table table-sm" id="profile-skills">
+          <thead>
+            <tr>
+              <th>Skill</th>
+              <th>Level</th>
+              <th>Source</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={ps <- @profile.skills} id={"profile-skill-#{ps.skill_id}"}>
+              <td class="font-medium">
+                {ps.skill.name}
+                <span :if={ps.skill.source == :custom} class="badge badge-xs badge-ghost">custom</span>
+              </td>
+              <td>
+                <form phx-change="set_level" id={"level-form-#{ps.skill_id}"}>
+                  <input type="hidden" name="skill_id" value={ps.skill_id} />
+                  <select name="level" class="select select-xs">
+                    {Phoenix.HTML.Form.options_for_select(Level.options(), ps.level)}
+                  </select>
+                </form>
+              </td>
+              <td><span class="badge badge-sm badge-outline">{ps.source}</span></td>
+              <td class="text-right">
+                <button
+                  type="button"
+                  class="btn btn-xs btn-ghost"
+                  phx-click="remove_skill"
+                  phx-value-id={ps.skill_id}
+                  aria-label={"Remove #{ps.skill.name}"}
+                >
+                  <.icon name="hero-x-mark" class="size-4" />
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    """
+  end
+
+  attr :form, :map, required: true
+
+  def preferences_card(assigns) do
+    assigns = assign(assigns, :prefs, assigns.form[:preferences].value || %Preferences{})
+
+    ~H"""
+    <section class="card bg-base-100 border border-base-300" id="preferences-card">
+      <div class="card-body">
+        <h2 class="card-title text-base">
+          <.icon name="hero-heart" class="size-5" /> What matters to you
+        </h2>
+        <.form for={@form} id="preferences-form" phx-submit="save_preferences">
+          <.inputs_for :let={pf} field={@form[:preferences]}>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <label class="fieldset">
+                <span class="label">Fastest route ↔ deep foundations</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  name={pf[:depth].name}
+                  value={pf[:depth].value}
+                  class="range range-sm range-primary"
+                />
+              </label>
+              <label class="fieldset">
+                <span class="label">Theory first ↔ learn by building</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  name={pf[:hands_on].name}
+                  value={pf[:hands_on].value}
+                  class="range range-sm range-primary"
+                />
+              </label>
+            </div>
+            <div class="fieldset">
+              <span class="label">Weak spots to work on</span>
+              <input type="hidden" name={pf[:weak_spots].name <> "[]"} value="" />
+              <div class="flex flex-wrap gap-2">
+                <label
+                  :for={spot <- Preferences.weak_spot_options()}
+                  class="label cursor-pointer gap-1"
+                >
+                  <input
+                    type="checkbox"
+                    name={pf[:weak_spots].name <> "[]"}
+                    value={spot}
+                    checked={spot in (pf[:weak_spots].value || [])}
+                    class="checkbox checkbox-xs"
+                  />
+                  <span class="text-sm">{spot}</span>
+                </label>
+              </div>
+            </div>
+            <.input
+              field={pf[:notes]}
+              type="textarea"
+              label="In your own words: goals, shortcomings, how you like to learn"
+              placeholder="I want an Elixir job in 3 months. I'm weak at testing and learn best by building."
+            />
+          </.inputs_for>
+          <.button variant="primary" phx-disable-with="Saving...">Save preferences</.button>
+        </.form>
+      </div>
+    </section>
+    """
+  end
+
+  attr :profile, :map, required: true
+  attr :plan_goal, PlanGoal, required: true
+  attr :skill_names, :map, required: true
+  attr :goal_form, :map, required: true
+
+  def goals_card(assigns) do
+    assigns =
+      assigns
+      |> assign(:labels, PlanGoal.labels(assigns.plan_goal))
+      |> assign(:full?, length(assigns.profile.goals) >= Profiles.max_goals())
+
+    ~H"""
+    <section class="card bg-base-100 border border-base-300" id="goals-card">
+      <div class="card-body">
+        <h2 class="card-title text-base">
+          <.icon name="hero-flag" class="size-5" /> Goals
+          <span class="badge badge-ghost">{length(@profile.goals)}/{Profiles.max_goals()}</span>
+        </h2>
+
+        <div
+          :for={goal <- @profile.goals}
+          class="rounded-box border border-base-300 p-3"
+          id={"goal-#{goal.id}"}
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <span class="badge badge-primary badge-sm">{@labels[goal.id]}</span>
+              <span class="badge badge-outline badge-sm">{goal.kind}</span>
+              <p class="mt-1 font-medium">{goal.title}</p>
+            </div>
+            <button
+              type="button"
+              class="btn btn-xs btn-ghost"
+              phx-click="delete_goal"
+              phx-value-id={goal.id}
+              aria-label={"Delete goal #{goal.title}"}
+            >
+              <.icon name="hero-trash" class="size-4" />
+            </button>
+          </div>
+          <div class="mt-2 flex flex-wrap gap-1">
+            <span :for={t <- goal.targets} class="badge badge-sm badge-ghost">
+              {@skill_names[t.skill_id]} · {Level.label(t.level)}
+            </span>
+            <span :if={goal.targets == []} class="text-xs text-base-content/60">
+              No target skills yet.
+            </span>
+          </div>
+        </div>
+
+        <div :if={not @full?} class="space-y-3">
+          <form id="template-goal-form" phx-submit="add_template_goal" class="flex gap-2">
+            <select name="template" class="select select-sm flex-1">
+              <option value="">Pick a ready-made goal…</option>
+              {Phoenix.HTML.Form.options_for_select(
+                Enum.map(GoalTemplates.all(), &{&1.title, &1.key}),
+                nil
+              )}
+            </select>
+            <button class="btn btn-sm btn-primary">Add</button>
+          </form>
+
+          <details class="collapse collapse-arrow border border-base-300">
+            <summary class="collapse-title text-sm">Or describe your own goal</summary>
+            <div class="collapse-content">
+              <.form for={@goal_form} id="custom-goal-form" phx-submit="add_custom_goal">
+                <.input
+                  field={@goal_form[:kind]}
+                  type="select"
+                  label="Kind"
+                  options={Enum.map(Goal.kinds(), &{Phoenix.Naming.humanize(&1), &1})}
+                />
+                <.input
+                  field={@goal_form[:title]}
+                  label="Title"
+                  placeholder="Contribute to Phoenix open source"
+                />
+                <.input field={@goal_form[:description]} type="textarea" label="Description" />
+                <.button variant="primary">Add goal</.button>
+              </.form>
+            </div>
+          </details>
+        </div>
+        <p :if={@full?} class="text-sm text-base-content/60">
+          Three goals is the maximum. Delete one to add another.
+        </p>
+      </div>
+    </section>
+    """
+  end
+
+  attr :plan_goal, PlanGoal, required: true
+  attr :skill_names, :map, required: true
+
+  def plan_goal_card(assigns) do
+    assigns =
+      assigns
+      |> assign(:labels, PlanGoal.labels(assigns.plan_goal))
+      |> assign(:shared, length(PlanGoal.shared_targets(assigns.plan_goal)))
+
+    ~H"""
+    <section :if={@plan_goal.targets != []} class="card bg-base-200" id="plan-goal-card">
+      <div class="card-body">
+        <h2 class="card-title text-base">
+          <.icon name="hero-squares-plus" class="size-5" /> Combined goal
+        </h2>
+        <p :if={length(@plan_goal.goals) > 1} class="text-sm text-base-content/70">
+          {length(@plan_goal.goals)} goals merged into {length(@plan_goal.targets)} target skills; {@shared} serve more than one goal.
+        </p>
+        <ul class="space-y-1">
+          <li :for={t <- @plan_goal.targets} class="flex items-center justify-between text-sm">
+            <span>{@skill_names[t.skill_id]}
+            <span class="text-base-content/60">· {Level.label(t.level)}</span></span>
+            <span class="flex gap-1">
+              <span :for={goal_id <- t.serves} class="badge badge-xs badge-primary">{@labels[goal_id]}</span>
+            </span>
+          </li>
+        </ul>
+      </div>
+    </section>
+    """
+  end
+end

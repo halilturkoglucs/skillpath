@@ -173,7 +173,7 @@ defmodule SkillPathWeb.CoreComponents do
   attr :type, :string,
     default: "text",
     values: ~w(checkbox color date datetime-local email file month number password
-               search select tel text textarea time url week hidden)
+               range search select tel text textarea time url week hidden)
 
   attr :field, FormField, doc: "a form field struct retrieved from the form, for example: @form[:email]"
 

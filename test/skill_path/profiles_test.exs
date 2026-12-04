@@ -1,0 +1,111 @@
+defmodule SkillPath.ProfilesTest do
+  use SkillPath.DataCase, async: true
+
+  alias SkillPath.Catalog
+  alias SkillPath.Profiles
+  alias SkillPath.Profiles.Goal
+  alias SkillPath.Profiles.PlanGoal
+
+  setup do
+    Catalog.seed!()
+    {:ok, profile} = Profiles.create_profile(%{name: "Ada", home_stack: "TypeScript", years_experience: 6})
+    %{profile: profile}
+  end
+
+  describe "create_profile/1" do
+    test "validates hours per week" do
+      assert {:error, changeset} = Profiles.create_profile(%{name: "Bo", hours_per_week: 0})
+      assert "must be greater than 0" in errors_on(changeset).hours_per_week
+    end
+
+    test "starts with default preferences", %{profile: profile} do
+      assert %{depth: 50, hands_on: 50, weak_spots: []} = profile.preferences
+    end
+  end
+
+  describe "update_profile/2 preferences" do
+    test "drops the empty value forms send and rejects unknown weak spots", %{profile: profile} do
+      assert {:ok, updated} =
+               Profiles.update_profile(profile, %{preferences: %{weak_spots: ["", "testing"], depth: 80}})
+
+      assert updated.preferences.weak_spots == ["testing"]
+      assert updated.preferences.depth == 80
+
+      assert {:error, changeset} = Profiles.update_profile(profile, %{preferences: %{weak_spots: ["juggling"]}})
+      assert %{preferences: %{weak_spots: [_]}} = errors_on(changeset)
+    end
+  end
+
+  describe "put_skill/2" do
+    test "adds a skill, then updates the same skill instead of duplicating it", %{profile: profile} do
+      assert {:ok, _} = Profiles.put_skill(profile, %{skill_id: 14, level: :intermediate})
+
+      assert {:ok, _} =
+               Profiles.put_skill(profile, %{skill_id: 14, level: :advanced, source: :cv, evidence: "5y Postgres"})
+
+      assert [%{skill_id: 14, level: :advanced, source: :cv, evidence: "5y Postgres"}] =
+               Profiles.get_profile!(profile.id).skills
+    end
+
+    test "rejects an unknown level", %{profile: profile} do
+      assert {:error, changeset} = Profiles.put_skill(profile, %{skill_id: 14, level: "guru"})
+      assert "is invalid" in errors_on(changeset).level
+    end
+
+    test "remove_skill/2 removes it", %{profile: profile} do
+      {:ok, _} = Profiles.put_skill(profile, %{skill_id: 14, level: :beginner})
+      assert :ok = Profiles.remove_skill(profile, 14)
+      assert Profiles.get_profile!(profile.id).skills == []
+    end
+  end
+
+  describe "goals" do
+    test "a template goal resolves its targets through the catalog", %{profile: profile} do
+      assert {:ok, %Goal{targets: targets, template: "elixir_backend"}} =
+               Profiles.create_goal_from_template(profile, "elixir_backend")
+
+      elixir = Catalog.match_name(Catalog.list_skills(), "Elixir")
+      assert Enum.any?(targets, &(&1.skill_id == elixir.id and &1.level == :advanced))
+    end
+
+    test "an unknown template is an error", %{profile: profile} do
+      assert {:error, :unknown_template} = Profiles.create_goal_from_template(profile, "astronaut")
+    end
+
+    test "refuses a fourth goal", %{profile: profile} do
+      for key <- ["elixir_backend", "devops", "react_frontend"] do
+        assert {:ok, _} = Profiles.create_goal_from_template(profile, key)
+      end
+
+      assert {:error, changeset} = Profiles.create_goal(profile, %{kind: :role, title: "Fourth"})
+      assert ["a profile can have at most 3 goals"] = errors_on(changeset).base
+    end
+
+    test "rejects the same target skill twice", %{profile: profile} do
+      targets = [%{skill_id: 14, level: :beginner}, %{skill_id: 14, level: :expert}]
+      assert {:error, changeset} = Profiles.create_goal(profile, %{kind: :project, title: "X", targets: targets})
+      assert "lists a skill more than once" in errors_on(changeset).targets
+    end
+  end
+
+  describe "plan_goal/1" do
+    test "merges goals: union of targets, highest level wins, shared skills first", %{profile: profile} do
+      {:ok, g1} = Profiles.create_goal_from_template(profile, "elixir_backend")
+      {:ok, g2} = Profiles.create_goal_from_template(profile, "liveview_fullstack")
+
+      plan = profile.id |> Profiles.get_profile!() |> Profiles.plan_goal()
+      elixir = Catalog.match_name(Catalog.list_skills(), "Elixir")
+
+      assert %{level: :advanced, serves: serves} = Enum.find(plan.targets, &(&1.skill_id == elixir.id))
+      assert serves == Enum.sort([g1.id, g2.id])
+
+      shared = PlanGoal.shared_targets(plan)
+      assert Enum.take(plan.targets, length(shared)) == shared
+      assert PlanGoal.labels(plan) == %{g1.id => "G1", g2.id => "G2"}
+    end
+
+    test "is empty without goals", %{profile: profile} do
+      assert %PlanGoal{targets: []} = profile.id |> Profiles.get_profile!() |> Profiles.plan_goal()
+    end
+  end
+end

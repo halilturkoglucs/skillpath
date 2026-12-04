@@ -15,7 +15,7 @@ mix setup
 mix phx.server
 ```
 
-`mix setup` creates the SQLite database and seeds the skill catalog from `skills.json`. Then open http://localhost:4000.
+`mix setup` creates the SQLite database and seeds the skill catalog from `skills.json`. Then open http://localhost:4000: create a profile, add skills, pick up to three goals and see the combined goal.
 
 Checks: `mix precommit` (compile with warnings as errors, format, Credo strict, Sobelow, dependency audit, tests). `mix check` adds Dialyzer.
 
@@ -26,8 +26,9 @@ Updated with every feature commit. Full plan: [`docs/plan.md`](docs/plan.md).
 | Area | State |
 |---|---|
 | Skill catalog (kit graph + Elixir/Rust custom skills, aliases, search, tree traversal) | Done |
-| 1. Skill profile and onboarding (CSV, CV, GitHub, review screen) | Not started |
-| Preferences and multiple goals | Not started |
+| 1. Skill profile: profiles, skills with levels (search by name or alias, add custom skills) | Done (manual entry) |
+| 1. Onboarding imports (CSV, CV, GitHub, review screen) | Not started |
+| Preferences ("what matters to you") and up to 3 goals merged into one combined goal | Done (rule-based; AI reading of free text not started) |
 | 2. Gap analysis | Not started |
 | 3. Learning path (three strategies) | Not started |
 | 4. Progress check and drift detection | Not started |
