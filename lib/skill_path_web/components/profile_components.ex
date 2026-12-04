@@ -901,4 +901,64 @@ defmodule SkillPathWeb.ProfileComponents do
     </section>
     """
   end
+
+  attr :profile, :map, required: true
+  attr :items, :list, required: true
+
+  @doc "The getting-started checklist; hidden once every step is done."
+  def getting_started(assigns) do
+    assigns = assign(assigns, :done, Enum.count(assigns.items, & &1.done?))
+
+    ~H"""
+    <section
+      :if={@done < length(@items)}
+      class="card bg-base-100 border border-primary/40"
+      id="getting-started"
+      aria-labelledby="getting-started-title"
+    >
+      <div class="card-body gap-3 py-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="card-title text-base" id="getting-started-title">
+            <.icon name="hero-rocket-launch" class="size-5" /> Getting started
+          </h2>
+          <span class="text-sm text-base-content/80">{@done} of {length(@items)} done</span>
+        </div>
+        <progress
+          class="progress progress-primary w-full"
+          value={@done}
+          max={length(@items)}
+          aria-hidden="true"
+        ></progress>
+        <ol class="grid gap-2 sm:grid-cols-5">
+          <li
+            :for={{item, i} <- Enum.with_index(@items, 1)}
+            id={"checklist-#{item.key}"}
+            data-done={item.done? && "true"}
+            class={[
+              "rounded-box border p-2 text-sm",
+              item.done? && "border-success/40 bg-success/10",
+              !item.done? && "border-base-300"
+            ]}
+          >
+            <span class="flex items-center gap-1 font-medium">
+              <.icon :if={item.done?} name="hero-check-circle-mini" class="size-4 text-success" />
+              <span :if={!item.done?} class="text-base-content/70">{i}.</span>
+              <%= if item.done? do %>
+                {item.label}<span class="sr-only"> (done)</span>
+              <% else %>
+                <.link navigate={checklist_link(@profile, item.key)} class="link link-hover">{item.label}</.link>
+              <% end %>
+            </span>
+            <span :if={!item.done?} class="mt-0.5 block text-xs text-base-content/75">{item.hint}</span>
+          </li>
+        </ol>
+      </div>
+    </section>
+    """
+  end
+
+  defp checklist_link(profile, :basics), do: ~p"/profiles/#{profile}/welcome"
+  defp checklist_link(profile, :skills), do: ~p"/profiles/#{profile}/sources"
+  defp checklist_link(profile, :goal), do: ~p"/profiles/#{profile}?tab=goals"
+  defp checklist_link(profile, _path_or_session), do: ~p"/profiles/#{profile}?tab=path"
 end

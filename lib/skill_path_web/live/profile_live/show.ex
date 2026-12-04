@@ -16,6 +16,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
   alias SkillPath.Planning
   alias SkillPath.Planning.PathDiff
   alias SkillPath.Profiles
+  alias SkillPath.Profiles.Checklist
   alias SkillPath.Profiles.Goal
   alias SkillPath.Profiles.Level
   alias SkillPath.Profiles.PlanGoal
@@ -54,6 +55,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
   @tabs ~w(profile goals gaps path)
 
   @impl true
+  ## Confirmation: every delete asks first
   def handle_params(params, _uri, socket) do
     tab = if params["tab"] in @tabs, do: params["tab"], else: "profile"
     {:noreply, assign(socket, :tab, tab)}
@@ -76,8 +78,6 @@ defmodule SkillPathWeb.ProfileLive.Show do
   end
 
   @impl true
-
-  ## Confirmation: every delete asks first
 
   def handle_event("select_gap", %{"id" => skill_id}, socket) do
     selected =
@@ -127,6 +127,8 @@ defmodule SkillPathWeb.ProfileLive.Show do
     end
   end
 
+  ## Step pane: select, edit, notes
+
   def handle_event("cancel_edit_goal", _params, socket), do: {:noreply, close_goal_editor(socket)}
 
   def handle_event("validate_goal", %{"goal" => params}, socket) do
@@ -153,8 +155,6 @@ defmodule SkillPathWeb.ProfileLive.Show do
   def handle_event("set_goal_target", %{"skill_id" => skill_id, "level" => level}, socket) do
     put_goal_target(socket, skill_id, parse_level(level))
   end
-
-  ## Step pane: select, edit, notes
 
   def handle_event("add_goal_target", %{"skill_id" => skill_id, "level" => level}, socket) do
     put_goal_target(socket, skill_id, parse_level(level))
@@ -1166,6 +1166,8 @@ defmodule SkillPathWeb.ProfileLive.Show do
           <span :if={count} class="sr-only">({elem(count, 0)} {elem(count, 1)})</span>
         </.link>
       </nav>
+
+      <.getting_started profile={@profile} items={Checklist.items(@profile, @active_path)} />
 
       <.today_card
         :if={@active_path && @tab != "path"}

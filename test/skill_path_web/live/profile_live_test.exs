@@ -481,4 +481,22 @@ defmodule SkillPathWeb.ProfileLiveTest do
     open_tab(view, "goals")
     view |> form("#template-goal-form", template: template) |> render_submit()
   end
+
+  describe "getting started" do
+    test "a new profile shows what to do first, each with a link", %{conn: conn} do
+      {:ok, profile} = Profiles.create_profile(%{name: "Nova"})
+      {:ok, view, _html} = live(conn, ~p"/profiles/#{profile}")
+      assert has_element?(view, "#getting-started", "0 of 5 done")
+      assert has_element?(view, "#checklist-skills a[href='/profiles/#{profile.id}/sources']")
+      assert has_element?(view, "#checklist-goal a[href='/profiles/#{profile.id}?tab=goals']")
+    end
+
+    test "steps tick off as they are done", %{conn: conn} do
+      {:ok, profile} = Profiles.create_profile(%{name: "Nova", home_stacks: ["Go"]})
+      {:ok, _} = Profiles.put_skill(profile, %{skill_id: hd(Catalog.list_skills()).id, level: :beginner})
+      {:ok, view, _html} = live(conn, ~p"/profiles/#{profile}")
+      assert has_element?(view, "#getting-started", "2 of 5 done")
+      assert has_element?(view, "#checklist-basics[data-done]")
+    end
+  end
 end
