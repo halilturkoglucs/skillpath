@@ -67,6 +67,18 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** see `git log --grep="Decision: D2"`
 - **Looking back:**
 
+### D3. Enforce idiomatic Elixir with tools, not reviews alone
+
+- **When:** day 1
+- **Area:** tooling
+- **Context:** the code must read as idiomatic Elixir, and I can't judge that by eye yet in a new language.
+- **Options considered:** rely on the agent and `AGENTS.md`; add a third-party multi-agent Claude Code plugin; add the community's standard checkers.
+- **Choice:** `mix precommit` runs warnings-as-errors, `mix format` with Styler, `credo --strict`, Sobelow, `mix_audit` and tests. `mix check` adds Dialyzer. Tidewave gives the agent a live view into the running app. Sobelow's missing-CSP finding is fixed with a per-request nonce instead of being skipped.
+- **Why:** machine checks give the agent a fast, objective signal for each change. Trade-off: slower commits and one Credo fix in generated code.
+- **Agent's role:** I asked the agent to find Elixir-specific skills and linters. It proposed this set and skipped a 26-agent plugin as too heavy; I agreed. It found the CSP inline-script and data-font problems by loading pages in a browser.
+- **Commits:** see `git log --grep="Decision: D3"`
+- **Looking back:**
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.

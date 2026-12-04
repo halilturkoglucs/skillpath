@@ -20,8 +20,7 @@ if System.get_env("PHX_SERVER") do
   config :skill_path, SkillPathWeb.Endpoint, server: true
 end
 
-config :skill_path, SkillPathWeb.Endpoint,
-  http: [port: String.to_integer(System.get_env("PORT", "4000"))]
+config :skill_path, SkillPathWeb.Endpoint, http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
 if config_env() == :dev do
   # Reload browser tabs when matching files change.
@@ -48,10 +47,6 @@ if config_env() == :prod do
       For example: /etc/skill_path/skill_path.db
       """
 
-  config :skill_path, SkillPath.Repo,
-    database: database_path,
-    pool_size: String.to_integer(System.get_env("POOL_SIZE") || "5")
-
   # The secret key base is used to sign/encrypt cookies and other secrets.
   # A default value is used in config/dev.exs and config/test.exs but you
   # want to use a different value for prod and you most likely don't want
@@ -66,7 +61,9 @@ if config_env() == :prod do
 
   host = System.get_env("PHX_HOST") || "example.com"
 
-  config :skill_path, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
+  config :skill_path, SkillPath.Repo,
+    database: database_path,
+    pool_size: String.to_integer(System.get_env("POOL_SIZE") || "5")
 
   config :skill_path, SkillPathWeb.Endpoint,
     url: [host: host, port: 443, scheme: "https"],
@@ -78,6 +75,8 @@ if config_env() == :prod do
       ip: {0, 0, 0, 0, 0, 0, 0, 0}
     ],
     secret_key_base: secret_key_base
+
+  config :skill_path, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
   # ## SSL Support
   #

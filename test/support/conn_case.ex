@@ -19,15 +19,16 @@ defmodule SkillPathWeb.ConnCase do
 
   using do
     quote do
-      # The default endpoint for testing
-      @endpoint SkillPathWeb.Endpoint
-
       use SkillPathWeb, :verified_routes
+
+      import Phoenix.ConnTest
 
       # Import conveniences for testing with connections
       import Plug.Conn
-      import Phoenix.ConnTest
       import SkillPathWeb.ConnCase
+
+      # The default endpoint for testing
+      @endpoint SkillPathWeb.Endpoint
     end
   end
 

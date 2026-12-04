@@ -7,7 +7,9 @@ defmodule SkillPathWeb.Router do
     plug :fetch_live_flash
     plug :put_root_layout, html: {SkillPathWeb.Layouts, :root}
     plug :protect_from_forgery
-    plug :put_secure_browser_headers
+    plug :put_csp_nonce
+    plug :put_secure_browser_headers, %{"content-security-policy" => "default-src 'self'"}
+    plug :put_content_security_policy
   end
 
   pipeline :api do
@@ -37,8 +39,39 @@ defmodule SkillPathWeb.Router do
     scope "/dev" do
       pipe_through :browser
 
-      live_dashboard "/dashboard", metrics: SkillPathWeb.Telemetry
+      live_dashboard "/dashboard",
+        metrics: SkillPathWeb.Telemetry,
+        csp_nonce_assign_key: :csp_nonce
+
       forward "/mailbox", Plug.Swoosh.MailboxPreview
     end
+  end
+
+  # A per-request nonce lets the root layout's inline theme script run
+  # under a strict CSP without allowing 'unsafe-inline' scripts.
+  defp put_csp_nonce(conn, _opts) do
+    nonce = 18 |> :crypto.strong_rand_bytes() |> Base.encode64()
+    assign(conn, :csp_nonce, nonce)
+  end
+
+  defp put_content_security_policy(conn, _opts) do
+    nonce = conn.assigns.csp_nonce
+
+    policy =
+      Enum.join(
+        [
+          "default-src 'self'",
+          "script-src 'self' 'nonce-#{nonce}'",
+          "style-src 'self' 'unsafe-inline'",
+          "img-src 'self' data:",
+          "font-src 'self' data:",
+          "connect-src 'self'",
+          "frame-ancestors 'none'",
+          "base-uri 'self'"
+        ],
+        "; "
+      )
+
+    put_resp_header(conn, "content-security-policy", policy)
   end
 end

@@ -43,5 +43,6 @@ Scoring: the five capabilities in the video, then **how idiomatic the code is fo
 ## Tooling
 
 - Elixir 1.20.5 / OTP 29, Phoenix installer 1.8.17, Postgres via Postgres.app.
-- Tidewave MCP (once the app exists): add `{:tidewave, only: :dev}` to deps and the plug to the endpoint, then `claude mcp add --transport http tidewave http://localhost:4000/tidewave/mcp`. Use it for project eval, docs lookup, logs and SQL.
+- Tidewave MCP: configured in `.mcp.json`; needs `mix phx.server` running. Use it for project eval, docs lookup, logs and SQL.
+- Run `mix precommit` before every commit (format, Credo strict, Sobelow, mix_audit, tests). `mix check` adds Dialyzer.
 - Playwright MCP is available for driving the LiveView UI and checking the demo flow.

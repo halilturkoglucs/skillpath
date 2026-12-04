@@ -27,6 +27,11 @@ defmodule SkillPathWeb.Endpoint do
     only: SkillPathWeb.static_paths(),
     raise_on_missing_only: code_reloading?
 
+  # Tidewave MCP for the coding agent. Dev only: the dep is not loaded elsewhere.
+  if Code.ensure_loaded?(Tidewave) do
+    plug Tidewave
+  end
+
   # Code reloading can be explicitly enabled under the
   # :code_reloader configuration of your endpoint.
   if code_reloading? do
