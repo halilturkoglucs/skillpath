@@ -170,6 +170,15 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 - **Agent's role:** I asked for drift detection and path adjustment earlier; the agent chose the formulas and the revision log.
 - **Commits:** see `git log --grep="Decision: D13"`
 
+### D14. Study sessions with a timer, step states, pause and resume
+
+- **When:** day 1 · **Area:** progress UX
+- **Context:** it was not clear how to start, stop or log work; only whole steps counted.
+- **Choice:** a session timer per step (stored server-side, shown by a small colocated hook, capped at 4 h), manual time logging, explicit step states, and pausing the path so paused days do not count as drift. Logged time on unfinished steps counts towards progress.
+- **Why:** matches how people study in short daily slots, and gives drift real data.
+- **Agent's role:** I asked for clearer start/stop; the agent proposed sessions, pause and partial credit.
+- **Commits:** see `git log --grep="Decision: D14"`
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.

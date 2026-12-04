@@ -217,12 +217,48 @@ defmodule SkillPathWeb.ProfileLiveTest do
       assert has_element?(view, "#reopen-#{first.id}")
     end
 
+    test "progress: start and stop a session, log time, discard, pause and resume", %{view: view} do
+      add_goal(view, "elixir_backend")
+      open_tab(view, "path")
+      view |> element("#start-path") |> render_click()
+      assert has_element?(view, "#path-status", "Not started")
+      assert has_element?(view, "#how-it-works[open]")
+
+      view |> element("#start-session") |> render_click()
+      assert has_element?(view, "#today", "Session running")
+      assert has_element?(view, "#path-status", "In progress")
+      assert has_element?(view, "[phx-hook='SkillPathWeb.PathComponents.SessionTimer']")
+      view |> element("#stop-session") |> render_click()
+      assert has_element?(view, "#today", "logged of about")
+      assert has_element?(view, "#path-status", "In progress")
+
+      view |> element("#open-log") |> render_click()
+      view |> form("#log-form", minutes: "25") |> render_submit()
+      assert has_element?(view, "#week-summary", "2 sessions")
+
+      view |> element("#start-session") |> render_click()
+      view |> element("#cancel-session") |> render_click()
+      assert has_element?(view, "#confirm-modal", "Discard this session?")
+      view |> element("#confirm-ok") |> render_click()
+      assert has_element?(view, "#start-session")
+
+      view |> element("#pause-path") |> render_click()
+      assert has_element?(view, "#path-status", "Paused")
+      assert has_element?(view, "#resume-path")
+      refute has_element?(view, "#start-session")
+      view |> element("#resume-path") |> render_click()
+      assert has_element?(view, "#start-session")
+    end
+
     test "progress: tampered step ids and minutes are refused", %{view: view} do
       add_goal(view, "elixir_backend")
       open_tab(view, "path")
       view |> element("#start-path") |> render_click()
 
       render_click(view, "know_step", %{"id" => "999999"})
+      render_click(view, "start_session", %{"id" => "999999"})
+      refute has_element?(view, "#stop-session")
+      assert render_submit(view, "log_minutes", %{"step_id" => "999999", "minutes" => "10"}) =~ "Log between"
       assert render_submit(view, "complete_step", %{"step_id" => "999999", "minutes" => "10"}) =~ "Could not save"
       assert render_click(view, "ask_confirm", %{"action" => "replan"}) =~ "Your path"
       refute has_element?(view, "#confirm-modal")

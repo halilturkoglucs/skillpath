@@ -7,8 +7,11 @@ defmodule SkillPath.Planning.Progress do
     steps. At 1.5 steps take half again as long, so what is left is scaled
     the same way (kept between 0.5 and 2 so one odd step does not swing it).
   * **Drift:** minutes finished compared with the minutes the schedule
-    expected since the start date. More than three sessions either way is
-    behind or ahead; anything closer is on track.
+    expected since the start date, not counting days the path was paused.
+    More than three sessions either way is behind or ahead; anything closer
+    is on track.
+  * **Partial credit:** time logged on a step not yet finished counts, up
+    to that step's estimate.
   """
   alias SkillPath.Planning.PathStep
 
@@ -28,7 +31,17 @@ defmodule SkillPath.Planning.Progress do
     :percent
   ]
 
-  @type drift :: %{status: :not_started | :on_track | :behind | :ahead, sessions: integer(), message: String.t()}
+  @type drift :: %{
+          status: :not_started | :on_track | :behind | :ahead | :paused,
+          sessions: integer(),
+          message: String.t()
+        }
+  @type dates :: %{
+          :started_on => Date.t(),
+          optional(:paused_on) => Date.t() | nil,
+          optional(:paused_days) => non_neg_integer(),
+          optional(atom()) => any()
+        }
   @type t :: %__MODULE__{
           total: non_neg_integer(),
           finished: non_neg_integer(),
@@ -47,14 +60,15 @@ defmodule SkillPath.Planning.Progress do
   """
   @spec summarize(
           [PathStep.t()],
-          Date.t(),
+          dates(),
           %{:minutes_per_day => pos_integer(), :days_per_week => 1..7, optional(atom()) => any()},
           Date.t()
         ) :: t()
-  def summarize(steps, started_on, schedule, today) do
+  def summarize(steps, dates, schedule, today) do
     {finished, todo} = Enum.split_with(steps, &(&1.status in [:done, :skipped]))
-    done_minutes = sum_minutes(finished)
-    estimated_left = sum_minutes(todo)
+    logged = todo |> Enum.map(&min(&1.logged_minutes || 0, &1.minutes)) |> Enum.sum()
+    done_minutes = sum_minutes(finished) + logged
+    estimated_left = sum_minutes(todo) - logged
     pace = pace(finished)
     remaining = round(estimated_left * (pace || 1.0))
 
@@ -65,7 +79,7 @@ defmodule SkillPath.Planning.Progress do
       done_minutes: done_minutes,
       remaining_minutes: remaining,
       pace: pace,
-      drift: drift(done_minutes, started_on, schedule, today, todo == []),
+      drift: drift(done_minutes, dates, schedule, today, todo == []),
       finish_date: if(todo != [], do: finish_date(remaining, schedule, today)),
       percent: percent(done_minutes, done_minutes + estimated_left)
     }
@@ -99,8 +113,18 @@ defmodule SkillPath.Planning.Progress do
   defp drift(_done, _started_on, _schedule, _today, true = _all_done),
     do: %{status: :on_track, sessions: 0, message: "Path complete. Well done."}
 
-  defp drift(done_minutes, started_on, schedule, today, _all_done) do
-    expected = learning_days(started_on, today, schedule.days_per_week) * schedule.minutes_per_day
+  defp drift(_done, %{paused_on: %Date{} = paused_on}, _schedule, _today, _all_done) do
+    %{
+      status: :paused,
+      sessions: 0,
+      message: "Paused since #{Calendar.strftime(paused_on, "%d %b")}. Your schedule waits until you resume."
+    }
+  end
+
+  defp drift(done_minutes, dates, schedule, today, _all_done) do
+    paused = floor(Map.get(dates, :paused_days, 0) * schedule.days_per_week / 7)
+    days = max(learning_days(dates.started_on, today, schedule.days_per_week) - paused, 0)
+    expected = days * schedule.minutes_per_day
     sessions = round((done_minutes - expected) / schedule.minutes_per_day)
 
     cond do

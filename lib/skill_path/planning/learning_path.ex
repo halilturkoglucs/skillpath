@@ -10,6 +10,7 @@ defmodule SkillPath.Planning.LearningPath do
 
   alias SkillPath.Planning.PathRevision
   alias SkillPath.Planning.PathStep
+  alias SkillPath.Planning.StudySession
   alias SkillPath.Profiles.Profile
 
   @type t :: %__MODULE__{}
@@ -21,10 +22,13 @@ defmodule SkillPath.Planning.LearningPath do
     field :minutes_per_day, :integer
     field :days_per_week, :integer
     field :started_on, :date
+    field :paused_on, :date
+    field :paused_days, :integer, default: 0
 
     belongs_to :profile, Profile
     has_many :steps, PathStep, preload_order: [asc: :position]
     has_many :revisions, PathRevision, preload_order: [desc: :id]
+    has_many :sessions, StudySession, preload_order: [desc: :started_at]
 
     timestamps(type: :utc_datetime)
   end

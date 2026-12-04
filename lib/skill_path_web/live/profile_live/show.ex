@@ -41,6 +41,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
      |> assign(:goal_suggestions, [])
      |> assign(:custom_suggestions, [])
      |> assign(:completing_step_id, nil)
+     |> assign(:logging_step_id, nil)
      |> assign(:goal_form, to_form(Goal.changeset(%Goal{}, %{kind: :role})))
      |> load_profile(id)}
   end
@@ -160,7 +161,73 @@ defmodule SkillPathWeb.ProfileLive.Show do
   ## Progress
 
   def handle_event("open_complete", %{"id" => id}, socket) do
-    {:noreply, assign(socket, :completing_step_id, step_id(socket, id))}
+    {:noreply, assign(socket, completing_step_id: step_id(socket, id), logging_step_id: nil)}
+  end
+
+  def handle_event("open_log", %{"id" => id}, socket) do
+    {:noreply, assign(socket, logging_step_id: step_id(socket, id), completing_step_id: nil)}
+  end
+
+  def handle_event("cancel_log", _params, socket), do: {:noreply, assign(socket, :logging_step_id, nil)}
+
+  def handle_event("log_minutes", %{"step_id" => id, "minutes" => minutes}, socket) do
+    with step_id when is_integer(step_id) <- step_id(socket, id),
+         {:ok, session} <- Planning.log_minutes(socket.assigns.active_path, step_id, parse_minutes(minutes)) do
+      {:noreply,
+       socket
+       |> assign(:logging_step_id, nil)
+       |> put_flash(:info, "Logged #{session.minutes} min.")
+       |> load_profile(socket.assigns.profile.id)}
+    else
+      _invalid ->
+        {:noreply, put_flash(socket, :error, "Log between 1 and #{Planning.max_session_minutes()} minutes at a time.")}
+    end
+  end
+
+  def handle_event("start_session", %{"id" => id}, socket) do
+    with step_id when is_integer(step_id) <- step_id(socket, id),
+         {:ok, _session} <- Planning.start_session(socket.assigns.active_path, step_id) do
+      {:noreply, socket |> assign(:completing_step_id, nil) |> load_profile(socket.assigns.profile.id)}
+    else
+      {:error, :already_running} -> {:noreply, put_flash(socket, :error, "A session is already running. Stop it first.")}
+      {:error, :paused} -> {:noreply, put_flash(socket, :error, "Resume the path to start a session.")}
+      _invalid -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("stop_session", _params, socket) do
+    case socket.assigns.active_path && Planning.stop_session(socket.assigns.active_path) do
+      {:ok, session} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Logged #{session.minutes} min. When you can do what the step says, mark it done.")
+         |> load_profile(socket.assigns.profile.id)}
+
+      _not_running ->
+        {:noreply, load_profile(socket, socket.assigns.profile.id)}
+    end
+  end
+
+  def handle_event("pause_path", _params, socket) do
+    with %{} = path <- socket.assigns.active_path,
+         {:ok, _path} <- Planning.pause_path(path) do
+      {:noreply,
+       socket |> put_flash(:info, "Path paused. Resume when you're back.") |> load_profile(socket.assigns.profile.id)}
+    else
+      _invalid -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("resume_path", _params, socket) do
+    with %{} = path <- socket.assigns.active_path,
+         {:ok, _path} <- Planning.resume_path(path) do
+      {:noreply,
+       socket
+       |> put_flash(:info, "Welcome back. The paused days don't count against you.")
+       |> load_profile(socket.assigns.profile.id)}
+    else
+      _invalid -> {:noreply, socket}
+    end
   end
 
   def handle_event("cancel_complete", _params, socket), do: {:noreply, assign(socket, :completing_step_id, nil)}
@@ -455,6 +522,16 @@ defmodule SkillPathWeb.ProfileLive.Show do
     }
   end
 
+  defp confirm_request("cancel_session", _params, %{assigns: %{session: %{}}}) do
+    %{
+      title: "Discard this session?",
+      body: "The time on the timer is not logged.",
+      items: [],
+      confirm_label: "Discard",
+      run: :cancel_session
+    }
+  end
+
   defp confirm_request("replan", _params, %{assigns: %{changes: %{diff: diff}}}) do
     if PathDiff.empty?(diff) do
       nil
@@ -541,6 +618,11 @@ defmodule SkillPathWeb.ProfileLive.Show do
   defp run_confirmed({:remove_goal_target, goal, skill_id}, socket) do
     {:ok, _goal} = Profiles.remove_goal_target(goal, skill_id)
     load_profile(socket, socket.assigns.profile.id)
+  end
+
+  defp run_confirmed(:cancel_session, socket) do
+    :ok = Planning.cancel_session(socket.assigns.active_path)
+    socket |> put_flash(:info, "Session discarded.") |> load_profile(socket.assigns.profile.id)
   end
 
   defp run_confirmed(:replan, socket) do
@@ -674,6 +756,8 @@ defmodule SkillPathWeb.ProfileLive.Show do
     |> assign(:preview, preview)
     |> assign(:active_path, active_path)
     |> assign(:progress, active_path && Planning.progress(active_path, profile))
+    |> assign(:session, active_path && Planning.running_session(active_path))
+    |> assign(:week, if(active_path, do: Planning.week_summary(active_path), else: %{sessions: 0, minutes: 0}))
     |> assign(:changes, active_path && Planning.path_changes(active_path, profile, gaps, socket.assigns.tree))
     |> assign(:step_positions, step_positions(active_path))
     |> update(:selected_strategy, &(&1 || preview.recommendation.strategy))
@@ -839,6 +923,9 @@ defmodule SkillPathWeb.ProfileLive.Show do
           progress={@progress}
           changes={@changes}
           completing={@completing_step_id}
+          logging={@logging_step_id}
+          session={@session}
+          week={@week}
           minutes_per_day={@profile.minutes_per_day}
           labels={@labels}
         />

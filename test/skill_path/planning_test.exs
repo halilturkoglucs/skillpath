@@ -138,5 +138,62 @@ defmodule SkillPath.PlanningTest do
       %{diff: after_diff} = Planning.path_changes(path, profile, Planning.gap_analysis(profile, tree), tree)
       assert PathDiff.empty?(after_diff)
     end
+
+    test "sessions: one at a time, stop logs rounded-up minutes, capped; cancel logs nothing", %{profile: profile} do
+      tree = Catalog.tree()
+      %{plans: [fastest | _]} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree)
+      {:ok, path} = Planning.start_path(profile, fastest)
+      [first, second | _] = path.steps
+      t0 = ~U[2026-12-07 08:00:00Z]
+
+      assert {:ok, _} = Planning.start_session(path, first.id, t0)
+      assert {:error, :already_running} = Planning.start_session(path, second.id, t0)
+      assert {:ok, %{minutes: 21}} = Planning.stop_session(path, DateTime.shift(t0, second: 20 * 60 + 5))
+      assert {:error, :not_running} = Planning.stop_session(path, t0)
+
+      {:ok, _} = Planning.start_session(path, first.id, t0)
+      assert {:ok, %{minutes: 240}} = Planning.stop_session(path, DateTime.shift(t0, hour: 10))
+
+      {:ok, _} = Planning.start_session(path, first.id, t0)
+      :ok = Planning.cancel_session(path)
+      assert Planning.running_session(path) == nil
+
+      path = Planning.active_path(profile)
+      assert Enum.find(path.steps, &(&1.id == first.id)).logged_minutes == 261
+      assert Planning.progress(path, profile).done_minutes > 0
+    end
+
+    test "log time: within limits, only on steps left to do", %{profile: profile} do
+      tree = Catalog.tree()
+      %{plans: [fastest | _]} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree)
+      {:ok, path} = Planning.start_path(profile, fastest)
+      [first | _] = path.steps
+
+      assert {:ok, %{minutes: 30}} = Planning.log_minutes(path, first.id, 30)
+      assert {:error, :invalid_minutes} = Planning.log_minutes(path, first.id, 0)
+      assert {:error, :invalid_minutes} = Planning.log_minutes(path, first.id, 999)
+      assert %{sessions: 1, minutes: 30} = Planning.week_summary(path)
+
+      {:ok, _} = Planning.complete_step(profile, path, first.id, nil)
+      path = Planning.active_path(profile)
+      assert {:error, :finished} = Planning.log_minutes(path, first.id, 10)
+    end
+
+    test "pause stops the timer and blocks sessions; resume adds the paused days", %{profile: profile} do
+      tree = Catalog.tree()
+      %{plans: [fastest | _]} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree)
+      {:ok, path} = Planning.start_path(profile, fastest, nil, ~D[2026-11-01])
+      [first | _] = path.steps
+
+      {:ok, _} = Planning.start_session(path, first.id)
+      {:ok, path} = Planning.pause_path(path, ~D[2026-11-10])
+      assert Planning.running_session(path) == nil
+      assert {:error, :paused} = Planning.start_session(path, first.id)
+      assert {:error, :already_paused} = Planning.pause_path(path)
+
+      {:ok, path} = Planning.resume_path(path, ~D[2026-11-20])
+      assert %{paused_on: nil, paused_days: 10} = path
+      assert {:error, :not_paused} = Planning.resume_path(path)
+    end
   end
 end

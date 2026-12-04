@@ -21,6 +21,7 @@ defmodule SkillPath.Planning.PathStep do
     field :status, Ecto.Enum, values: [:todo, :done, :skipped], default: :todo
     field :completed_on, :date
     field :actual_minutes, :integer
+    field :logged_minutes, :integer, default: 0
 
     belongs_to :learning_path, LearningPath
 
@@ -43,11 +44,13 @@ defmodule SkillPath.Planning.PathStep do
       :notes,
       :status,
       :completed_on,
-      :actual_minutes
+      :actual_minutes,
+      :logged_minutes
     ])
     |> validate_required([:position, :title, :kind, :from_level, :to_level, :minutes])
     |> validate_number(:minutes, greater_than: 0)
     |> validate_number(:actual_minutes, greater_than: 0, less_than_or_equal_to: 10_000)
+    |> validate_number(:logged_minutes, greater_than_or_equal_to: 0)
     |> validate_length(:title, max: 200)
   end
 end

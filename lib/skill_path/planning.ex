@@ -16,6 +16,7 @@ defmodule SkillPath.Planning do
   alias SkillPath.Planning.PathStep
   alias SkillPath.Planning.Progress
   alias SkillPath.Planning.Recommender
+  alias SkillPath.Planning.StudySession
   alias SkillPath.Profiles
   alias SkillPath.Profiles.HomeStacks
   alias SkillPath.Profiles.Level
@@ -128,7 +129,7 @@ defmodule SkillPath.Planning do
   @doc "Where the learner stands on the path today, at their current daily time."
   @spec progress(LearningPath.t(), Profile.t(), Date.t()) :: Progress.t()
   def progress(%LearningPath{} = path, %Profile{} = profile, today \\ Date.utc_today()) do
-    Progress.summarize(path.steps, path.started_on, schedule(profile, today), today)
+    Progress.summarize(path.steps, Map.from_struct(path), schedule(profile, today), today)
   end
 
   @doc """
@@ -138,6 +139,7 @@ defmodule SkillPath.Planning do
   @spec complete_step(Profile.t(), LearningPath.t(), pos_integer(), pos_integer() | nil, Date.t()) ::
           {:ok, PathStep.t()} | {:error, Ecto.Changeset.t() | :not_found}
   def complete_step(profile, path, step_id, actual_minutes, today \\ Date.utc_today()) do
+    stop_session_on(path, step_id)
     finish_step(profile, path, step_id, %{status: :done, actual_minutes: actual_minutes, completed_on: today})
   end
 
@@ -145,6 +147,7 @@ defmodule SkillPath.Planning do
   @spec know_step(Profile.t(), LearningPath.t(), pos_integer(), Date.t()) ::
           {:ok, PathStep.t()} | {:error, Ecto.Changeset.t() | :not_found}
   def know_step(profile, path, step_id, today \\ Date.utc_today()) do
+    stop_session_on(path, step_id)
     finish_step(profile, path, step_id, %{status: :skipped, actual_minutes: nil, completed_on: today})
   end
 
@@ -178,6 +181,14 @@ defmodule SkillPath.Planning do
     end
   end
 
+  # Finishing a step while its timer runs logs the time first.
+  defp stop_session_on(path, step_id) do
+    case running_session(path) do
+      %StudySession{path_step_id: ^step_id} -> stop_session(path)
+      _other -> :ok
+    end
+  end
+
   defp fetch_step(%LearningPath{steps: steps}, step_id) do
     case Enum.find(steps, &(&1.id == step_id)) do
       nil -> {:error, :not_found}
@@ -205,6 +216,143 @@ defmodule SkillPath.Planning do
         {:error, changeset} -> {:halt, {:error, changeset}}
       end
     end)
+  end
+
+  ## Study sessions
+
+  # One sitting longer than this is almost surely a timer left running.
+  @max_session_minutes 240
+
+  @doc "The longest a single session can log."
+  @spec max_session_minutes() :: pos_integer()
+  def max_session_minutes, do: @max_session_minutes
+
+  @doc "The session running on the path, if any."
+  @spec running_session(LearningPath.t()) :: StudySession.t() | nil
+  def running_session(%LearningPath{id: path_id}) do
+    Repo.one(from s in StudySession, where: s.learning_path_id == ^path_id and is_nil(s.ended_at), limit: 1)
+  end
+
+  @doc "Starts a timed session on a step. One at a time, and not while the path is paused."
+  @spec start_session(LearningPath.t(), pos_integer(), DateTime.t()) ::
+          {:ok, StudySession.t()} | {:error, :paused | :already_running | :not_found | :finished}
+  def start_session(path, step_id, now \\ DateTime.utc_now()) do
+    with :ok <- not_paused(path),
+         {:ok, step} <- fetch_step(path, step_id),
+         :ok <- todo(step),
+         nil <- running_session(path) do
+      Repo.insert(%StudySession{
+        learning_path_id: path.id,
+        path_step_id: step.id,
+        started_at: DateTime.truncate(now, :second)
+      })
+    else
+      %StudySession{} -> {:error, :already_running}
+      error -> error
+    end
+  end
+
+  @doc """
+  Stops the running session and adds its minutes (at least 1, at most
+  #{@max_session_minutes}) to the step's logged time.
+  """
+  @spec stop_session(LearningPath.t(), DateTime.t()) :: {:ok, StudySession.t()} | {:error, :not_running}
+  def stop_session(path, now \\ DateTime.utc_now()) do
+    case running_session(path) do
+      nil ->
+        {:error, :not_running}
+
+      session ->
+        minutes = now |> DateTime.diff(session.started_at, :second) |> Kernel./(60) |> ceil() |> max(1)
+        minutes = min(minutes, @max_session_minutes)
+
+        Repo.transaction(fn ->
+          add_logged(session.path_step_id, minutes)
+
+          session
+          |> Ecto.Changeset.change(ended_at: DateTime.truncate(now, :second), minutes: minutes)
+          |> Repo.update!()
+        end)
+    end
+  end
+
+  @doc "Throws away the running session without logging time."
+  @spec cancel_session(LearningPath.t()) :: :ok
+  def cancel_session(%LearningPath{id: path_id}) do
+    Repo.delete_all(from s in StudySession, where: s.learning_path_id == ^path_id and is_nil(s.ended_at))
+    :ok
+  end
+
+  @doc "Logs time on a step after the fact, for a session without the timer."
+  @spec log_minutes(LearningPath.t(), pos_integer(), integer(), DateTime.t()) ::
+          {:ok, StudySession.t()} | {:error, :invalid_minutes | :not_found | :finished}
+  def log_minutes(path, step_id, minutes, now \\ DateTime.utc_now())
+
+  def log_minutes(path, step_id, minutes, now) when is_integer(minutes) and minutes in 1..@max_session_minutes do
+    with {:ok, step} <- fetch_step(path, step_id),
+         :ok <- todo(step) do
+      now = DateTime.truncate(now, :second)
+
+      Repo.transaction(fn ->
+        add_logged(step.id, minutes)
+
+        Repo.insert!(%StudySession{
+          learning_path_id: path.id,
+          path_step_id: step.id,
+          started_at: DateTime.shift(now, minute: -minutes),
+          ended_at: now,
+          minutes: minutes
+        })
+      end)
+    end
+  end
+
+  def log_minutes(_path, _step_id, _minutes, _now), do: {:error, :invalid_minutes}
+
+  @doc "Minutes and sessions logged in the 7 days up to now."
+  @spec week_summary(LearningPath.t(), DateTime.t()) :: %{sessions: non_neg_integer(), minutes: non_neg_integer()}
+  def week_summary(%LearningPath{id: path_id}, now \\ DateTime.utc_now()) do
+    since = DateTime.shift(now, week: -1)
+
+    {sessions, minutes} =
+      Repo.one(
+        from s in StudySession,
+          where: s.learning_path_id == ^path_id and not is_nil(s.ended_at) and s.ended_at >= ^since,
+          select: {count(s.id), coalesce(sum(s.minutes), 0)}
+      )
+
+    %{sessions: sessions, minutes: minutes}
+  end
+
+  @doc "Pauses the path: the schedule stops counting until it is resumed."
+  @spec pause_path(LearningPath.t(), Date.t()) :: {:ok, LearningPath.t()} | {:error, :already_paused}
+  def pause_path(path, today \\ Date.utc_today())
+  def pause_path(%LearningPath{paused_on: %Date{}}, _today), do: {:error, :already_paused}
+
+  def pause_path(%LearningPath{} = path, today) do
+    cancel_session(path)
+    path |> Ecto.Changeset.change(paused_on: today) |> Repo.update()
+  end
+
+  @doc "Resumes a paused path; the paused days are left out of the schedule."
+  @spec resume_path(LearningPath.t(), Date.t()) :: {:ok, LearningPath.t()} | {:error, :not_paused}
+  def resume_path(path, today \\ Date.utc_today())
+  def resume_path(%LearningPath{paused_on: nil}, _today), do: {:error, :not_paused}
+
+  def resume_path(%LearningPath{paused_on: paused_on, paused_days: days} = path, today) do
+    path
+    |> Ecto.Changeset.change(paused_on: nil, paused_days: days + max(Date.diff(today, paused_on), 0))
+    |> Repo.update()
+  end
+
+  defp not_paused(%LearningPath{paused_on: nil}), do: :ok
+  defp not_paused(%LearningPath{}), do: {:error, :paused}
+
+  defp todo(%PathStep{status: :todo}), do: :ok
+  defp todo(%PathStep{}), do: {:error, :finished}
+
+  defp add_logged(step_id, minutes) do
+    Repo.update_all(from(s in PathStep, where: s.id == ^step_id), inc: [logged_minutes: minutes])
   end
 
   ## Re-planning
