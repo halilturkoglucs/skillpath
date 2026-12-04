@@ -58,6 +58,11 @@ defmodule SkillPathWeb.Layouts do
             <.link navigate={~p"/profiles"} class="btn btn-ghost btn-sm">Profiles</.link>
           </li>
           <li>
+            <.link navigate={~p"/ai"} class="btn btn-ghost btn-sm">
+              <.icon name="hero-sparkles" class="size-4" /> AI
+            </.link>
+          </li>
+          <li>
             <.theme_toggle />
           </li>
         </ul>

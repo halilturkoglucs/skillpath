@@ -45,7 +45,15 @@ defmodule SkillPathWeb.ImportComponents do
         >
           <.icon name="hero-document-text" class="size-4 shrink-0" />
           <span class="min-w-0 flex-1 truncate">{entry.client_name}</span>
+          <span
+            :if={upload_errors(@uploads.docs, entry) == []}
+            class="text-xs text-base-content/80"
+            role="status"
+          >
+            Uploading {entry.progress}%
+          </span>
           <progress
+            :if={upload_errors(@uploads.docs, entry) == []}
             class="progress progress-primary w-20"
             value={entry.progress}
             max="100"
@@ -76,6 +84,16 @@ defmodule SkillPathWeb.ImportComponents do
           >
             <.icon name="hero-x-mark" class="size-4" />
           </button>
+        </li>
+      </ul>
+      <ul
+        :if={@imports.errors != []}
+        class="space-y-1 text-sm text-error"
+        id="upload-errors"
+        role="alert"
+      >
+        <li :for={error <- @imports.errors} class="flex items-start gap-2">
+          <.icon name="hero-exclamation-circle" class="mt-0.5 size-4 shrink-0" /> {error}
         </li>
       </ul>
       <label class="flex flex-col gap-1 text-sm" for="github">

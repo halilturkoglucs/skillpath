@@ -25,6 +25,7 @@ defmodule SkillPathWeb.Router do
     live "/profiles/:id", ProfileLive.Show, :show
     live "/profiles/:id/welcome", ProfileLive.Welcome, :welcome
     live "/profiles/:id/sources", ProfileLive.Sources, :sources
+    live "/ai", AILive, :index
   end
 
   # Other scopes may use custom stacks.

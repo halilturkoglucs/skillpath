@@ -94,13 +94,13 @@ defmodule SkillPath.Imports do
 
   @doc """
   Adds the results of `SkillPath.Imports.Document.read/2` to the state. A
-  file with the same name as one already read replaces it. Errors are those
-  of this batch only.
+  file with the same name as one already read replaces it. Errors add up
+  until the file is read again or removed.
   """
   @spec add_reads(state(), [{:ok, map()} | {:error, String.t()}], [Catalog.Skill.t()]) :: state()
   def add_reads(state, reads, skills) do
-    Enum.reduce(reads, %{state | errors: []}, fn
-      {:error, message}, acc -> %{acc | errors: acc.errors ++ [message]}
+    Enum.reduce(reads, state, fn
+      {:error, message}, acc -> %{acc | errors: Enum.uniq(acc.errors ++ [message])}
       {:ok, read}, acc -> acc |> drop_file(read.name) |> add_read(read, skills)
     end)
   end
@@ -133,7 +133,8 @@ defmodule SkillPath.Imports do
       state
       | files: Enum.reject(state.files, &(&1.name == name)),
         texts: Enum.reject(state.texts, &(elem(&1, 0) == name)),
-        claims: Enum.reject(state.claims, &(&1[:file] == name))
+        claims: Enum.reject(state.claims, &(&1[:file] == name)),
+        errors: Enum.reject(state.errors, &String.starts_with?(&1, name))
     }
   end
 end

@@ -13,6 +13,14 @@ defmodule SkillPath.AI.Providers.ClaudeCLI do
 
   @budget_usd "0.25"
 
+  @doc "Whether the `claude` CLI is installed; sign-in is only known on first use."
+  @spec status() :: {:ok, String.t()} | {:error, String.t()}
+  def status do
+    if System.find_executable("claude"),
+      do: {:ok, "Installed. Uses your Claude Code sign-in; no API key."},
+      else: {:error, "Not installed. Install Claude Code and sign in to use it."}
+  end
+
   @impl true
   def label(model), do: "Claude #{String.capitalize(to_string(model))}"
 

@@ -48,6 +48,13 @@ defmodule SkillPath.AI.Cache do
     :exit, _not_running -> :ok
   end
 
+  @doc "Removes every entry."
+  @spec clear(GenServer.server()) :: :ok
+  def clear(cache) do
+    :ets.delete_all_objects(table(cache))
+    :ok
+  end
+
   @doc "How many entries are stored."
   @spec size(GenServer.server()) :: non_neg_integer()
   def size(cache), do: :ets.info(table(cache), :size)

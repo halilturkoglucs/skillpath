@@ -360,7 +360,10 @@ defmodule SkillPathWeb.SharedComponents do
         <p class="font-medium">
           {@explain.text} This is the rule-based version, so you can carry on.
         </p>
-        <p :if={@explain.action} class="text-base-content/90">Next: {@explain.action}</p>
+        <p :if={@explain.action} class="text-base-content/90">
+          Next: {@explain.action}
+          <.link navigate="/ai" class="link ms-1" id={"#{@id}-ai-page"}>AI page</.link>
+        </p>
       </div>
       <button
         :if={@retry}

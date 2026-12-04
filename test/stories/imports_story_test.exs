@@ -74,6 +74,21 @@ defmodule SkillPathWeb.Stories.ImportsStoryTest do
     assert view |> element("#level-#{skill.("Rust").id} option[selected]") |> render() =~ "advanced"
   end
 
+  test "each file is read as soon as it is uploaded, and says so", %{conn: conn} do
+    view = conn |> welcome() |> upload([{"cv.txt", "Six years of PostgreSQL."}, {"notes.txt", <<0, 159>>}])
+    assert has_element?(view, "#upload-list", "cv.txt")
+    assert has_element?(view, "#upload-list", "read, 24 characters")
+    assert has_element?(view, "#upload-errors", "notes.txt is not readable text")
+    refute has_element?(view, "#upload-list progress")
+  end
+
+  test "a file alone is enough to continue", %{conn: conn} do
+    view = conn |> welcome() |> upload([{"cv.txt", "Six years of PostgreSQL."}])
+    view |> form("#about-form", about: "") |> render_submit()
+    render_async(view)
+    assert has_element?(view, "#step-questions")
+  end
+
   test "a file that can't be read is explained, and setup carries on", %{conn: conn} do
     view = conn |> welcome() |> upload([{"notes.txt", <<0, 159, 146, 150>>}]) |> to_review()
     assert has_element?(view, "#import-errors", "not readable text")

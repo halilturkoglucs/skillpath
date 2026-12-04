@@ -94,7 +94,7 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
     about = String.trim(about)
     socket = assign(socket, about: about, cv: String.trim(params["cv"] || ""))
 
-    with :ok <- enough_to_go_on(about, socket),
+    with :ok <- enough_to_go_on(about, params["github"], socket),
          {:ok, socket} <- fetch_github(socket, String.trim(params["github"] || "")) do
       socket = read_uploads(socket)
       input = %{about: follow_up_text(socket.assigns)}
@@ -169,12 +169,22 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
 
   ## Imports
 
-  defp enough_to_go_on(about, socket) do
-    has_files? = socket.assigns.uploads.docs.entries != [] or socket.assigns.imports.files != []
+  # Any one field is enough: words, pasted text, a file, GitHub or saved basics.
+  defp enough_to_go_on(about, github, socket) do
+    %{uploads: uploads, imports: imports, cv: cv, basics_saved?: basics?} = socket.assigns
 
-    if String.length(about) >= 20 or has_files? or socket.assigns.cv != "",
+    given = [
+      about != "",
+      cv != "",
+      uploads.docs.entries != [],
+      imports.files != [],
+      String.trim(github || "") != "",
+      basics?
+    ]
+
+    if Enum.any?(given),
       do: :ok,
-      else: {:error, "Write a sentence or two, or add a file, so the setup has something to go on."}
+      else: {:error, "Fill in any one field: a few words about you, a file, pasted text or a GitHub name."}
   end
 
   defp cv_text(%{cv: cv} = assigns), do: source_text(assigns, cv)

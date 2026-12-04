@@ -1,6 +1,7 @@
 import Config
 
 alias SkillPath.AI.FakeProvider
+alias SkillPath.AI.Providers.Ollama
 alias SkillPath.Imports.GitHub
 
 # Print only warnings and errors during test
@@ -18,6 +19,7 @@ config :phoenix_live_view,
   enable_expensive_runtime_checks: true
 
 config :skill_path, GitHub, plug: {Req.Test, GitHub}
+config :skill_path, Ollama, plug: {Req.Test, Ollama}
 
 # Tests never call a real LLM: every route is a fake that is unavailable,
 # so AI jobs answer with their rule-based fallback unless a test says otherwise.

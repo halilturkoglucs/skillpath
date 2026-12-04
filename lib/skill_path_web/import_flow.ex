@@ -28,8 +28,23 @@ defmodule SkillPathWeb.ImportFlow do
     socket
     |> assign(:imports, %{files: [], texts: [], claims: [], unknown: [], errors: []})
     |> assign(:github, %{name: nil, state: :none, claims: [], summary: nil})
-    |> allow_upload(:docs, accept: ~w(.pdf .docx .txt .md .csv), max_entries: @max_files, max_file_size: @max_file_bytes)
+    |> allow_upload(:docs,
+      accept: ~w(.pdf .docx .txt .md .csv),
+      max_entries: @max_files,
+      max_file_size: @max_file_bytes,
+      auto_upload: true,
+      progress: &read_when_uploaded/3
+    )
   end
+
+  # Each file is read as soon as it has uploaded, so the learner sees at
+  # once whether it worked; LiveView deletes the temporary file afterwards.
+  defp read_when_uploaded(:docs, %{done?: true} = entry, socket) do
+    read = consume_uploaded_entry(socket, entry, fn %{path: path} -> {:ok, Document.read(path, entry.client_name)} end)
+    {:noreply, update(socket, :imports, &Imports.add_reads(&1, [read], socket.assigns.catalog))}
+  end
+
+  defp read_when_uploaded(:docs, _entry, socket), do: {:noreply, socket}
 
   @doc "Reads the uploaded files into `:imports`; LiveView deletes them afterwards."
   @spec read_uploads(Socket.t()) :: Socket.t()

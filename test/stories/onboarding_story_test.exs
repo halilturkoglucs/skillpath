@@ -146,9 +146,17 @@ defmodule SkillPathWeb.Stories.OnboardingStoryTest do
       assert profile.goals == []
     end
 
-    test "a one-word description asks for more instead of guessing", %{conn: conn} do
+    test "any one field is enough to continue, even a single word", %{conn: conn} do
+      llm(:unavailable, :unavailable)
       view = create_profile(conn, "Ken")
-      assert view |> form("#about-form", about: "dev") |> render_submit() =~ "Write a sentence or two"
+      view |> form("#about-form", about: "dev") |> render_submit()
+      render_async(view)
+      assert has_element?(view, "#step-questions")
+    end
+
+    test "edge case: with nothing filled in, it asks for one thing", %{conn: conn} do
+      view = create_profile(conn, "Ken")
+      assert view |> form("#about-form", about: " ") |> render_submit() =~ "Fill in any one field"
       assert has_element?(view, "#step-about")
     end
 
