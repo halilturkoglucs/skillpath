@@ -190,11 +190,21 @@ defmodule SkillPathWeb.SharedComponents do
     """
   end
 
-  @doc ~s(Minutes as text, for example "20 min" or "1 h 30 min".)
+  @day 24 * 60
+
+  @doc """
+  Minutes as text: "20 min", "1 h 30 min", "6 d 22 h 40 min", and from 60
+  days on rounded to whole days, "~101 d". The slider hook mirrors this.
+  """
   @spec duration_text(non_neg_integer()) :: String.t()
-  def duration_text(minutes) when minutes < 60, do: "#{minutes} min"
-  def duration_text(minutes) when rem(minutes, 60) == 0, do: "#{div(minutes, 60)} h"
-  def duration_text(minutes), do: "#{div(minutes, 60)} h #{rem(minutes, 60)} min"
+  def duration_text(minutes) when minutes >= 60 * @day, do: "~#{round(minutes / @day)} d"
+  def duration_text(0), do: "0 min"
+
+  def duration_text(minutes) do
+    [{div(minutes, @day), "d"}, {minutes |> rem(@day) |> div(60), "h"}, {rem(minutes, 60), "min"}]
+    |> Enum.reject(fn {n, _unit} -> n == 0 end)
+    |> Enum.map_join(" ", fn {n, unit} -> "#{n} #{unit}" end)
+  end
 
   @doc """
   A slider for a duration in minutes. It snaps to steps that suit the size:
@@ -254,7 +264,13 @@ defmodule SkillPathWeb.SharedComponents do
       <span :if={@hint} class="text-xs text-base-content/75">{@hint}</span>
     </div>
     <script :type={Phoenix.LiveView.ColocatedHook} name=".DurationSlider">
-      const text = (m) => m < 60 ? `${m} min` : (m % 60 === 0 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 60)} h ${m % 60} min`)
+      const DAY = 24 * 60
+      const text = (m) => {
+        if (m >= 60 * DAY) return `~${Math.round(m / DAY)} d`
+        if (m === 0) return "0 min"
+        return [[Math.floor(m / DAY), "d"], [Math.floor((m % DAY) / 60), "h"], [m % 60, "min"]]
+          .filter(([n]) => n > 0).map(([n, unit]) => `${n} ${unit}`).join(" ")
+      }
       export default {
         mounted() {
           this.steps = JSON.parse(this.el.dataset.steps)
