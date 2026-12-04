@@ -10,6 +10,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
   import SkillPathWeb.PathComponents
   import SkillPathWeb.ProfileComponents
 
+  alias SkillPath.AI.Jobs.GoalTargets
   alias SkillPath.AI.Jobs.StepCoach
   alias SkillPath.Catalog
   alias SkillPath.Catalog.Tree
@@ -66,6 +67,19 @@ defmodule SkillPathWeb.ProfileLive.Show do
   def handle_info({:ai_event, key, event}, socket), do: {:noreply, put_ai_event(socket, key, event)}
 
   @impl true
+  def handle_async({:ai, {:targets, goal_id} = key}, result, socket) do
+    {targets, _source, socket} = finish_ai(socket, key, result)
+
+    case editing_goal(socket) do
+      %{id: ^goal_id} = goal ->
+        taken = MapSet.new(goal.targets, & &1.skill_id)
+        {:noreply, assign(socket, :goal_suggestions, Enum.reject(targets, &MapSet.member?(taken, &1.skill_id)))}
+
+      _closed_or_other ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_async({:ai, {:coach, step_id} = key}, result, socket) do
     {plan, source, socket} = finish_ai(socket, key, result)
     provider = socket.assigns.ai[key].provider
@@ -172,6 +186,21 @@ defmodule SkillPathWeb.ProfileLive.Show do
     case Catalog.match_name(socket.assigns.catalog, name) do
       nil -> {:noreply, put_flash(socket, :error, "No skill named \"#{String.slice(name, 0, 60)}\".")}
       skill -> put_goal_target(socket, Integer.to_string(skill.id), parse_level(level))
+    end
+  end
+
+  def handle_event("suggest_targets_ai", _params, socket) do
+    case editing_goal(socket) do
+      nil ->
+        {:noreply, socket}
+
+      goal ->
+        input = %{
+          text: goal_text(%{"title" => goal.title, "description" => goal.description}),
+          skills: socket.assigns.catalog
+        }
+
+        {:noreply, start_ai(socket, {:targets, goal.id}, GoalTargets, input, profile_id: socket.assigns.profile.id)}
     end
   end
 
@@ -1214,6 +1243,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
             editing_goal_id={@editing_goal_id}
             goal_edit_form={@goal_edit_form}
             goal_suggestions={@goal_suggestions}
+            targets_ai={@editing_goal_id && @ai[{:targets, @editing_goal_id}]}
             custom_suggestions={@custom_suggestions}
             catalog_names={Enum.map(@catalog, & &1.name)}
           />

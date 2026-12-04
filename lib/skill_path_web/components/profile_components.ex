@@ -514,6 +514,7 @@ defmodule SkillPathWeb.ProfileComponents do
   attr :editing_goal_id, :integer, default: nil
   attr :goal_edit_form, :map, default: nil
   attr :goal_suggestions, :list, default: [], doc: "targets suggested by the edited goal's words"
+  attr :targets_ai, :map, default: nil, doc: "status of the AI target suggestion for the edited goal"
   attr :custom_suggestions, :list, default: [], doc: "targets the new custom goal will start with"
   attr :catalog_names, :list, required: true
 
@@ -671,6 +672,7 @@ defmodule SkillPathWeb.ProfileComponents do
             form={@goal_edit_form}
             skill_names={@skill_names}
             suggestions={@goal_suggestions}
+            ai={@targets_ai}
           />
         </article>
 
@@ -748,6 +750,7 @@ defmodule SkillPathWeb.ProfileComponents do
   attr :form, :map, required: true
   attr :skill_names, :map, required: true
   attr :suggestions, :list, required: true
+  attr :ai, :map, default: nil
 
   defp goal_editor(assigns) do
     ~H"""
@@ -809,8 +812,31 @@ defmodule SkillPathWeb.ProfileComponents do
         </ul>
       </div>
 
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          class="btn btn-xs btn-outline btn-primary"
+          phx-click="suggest_targets_ai"
+          id="suggest-targets-ai"
+          disabled={match?(%{state: :running}, @ai)}
+        >
+          <.icon name="hero-sparkles-mini" class="size-3" /> Suggest targets with AI
+        </button>
+        <span class="text-xs text-base-content/75">Reads the goal's title and description.</span>
+      </div>
+      <.ai_status
+        id="targets-status"
+        status={@ai}
+        label="target suggestions"
+        retry="suggest_targets_ai"
+      />
+
       <div :if={@suggestions != []} id="goal-suggestions">
-        <p class="text-sm text-base-content/80">Suggested from the goal's words:</p>
+        <p class="text-sm text-base-content/80">
+          {if match?(%{state: :done, source: :ai}, @ai),
+            do: "Suggested by AI:",
+            else: "Suggested from the goal's words:"}
+        </p>
         <div class="mt-1 flex flex-wrap gap-1">
           <button
             :for={t <- @suggestions}
