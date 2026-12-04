@@ -232,7 +232,7 @@ defmodule SkillPathWeb.AILive do
                     <td class="whitespace-nowrap">
                       {Calendar.strftime(run.inserted_at, "%d %b %H:%M")}
                     </td>
-                    <td>{run.job}</td>
+                    <td>{job_label(run.job)}</td>
                     <td>
                       <span class={["badge badge-sm", outcome_class(run.outcome)]}>{outcome_label(
                         run.outcome
@@ -269,9 +269,19 @@ defmodule SkillPathWeb.AILive do
   defp outcome_label(:fallback), do: "Rule-based (AI failed)"
   defp outcome_label(:disabled), do: "Rule-based (AI off)"
 
-  defp outcome_class(:ok), do: "badge-success badge-soft"
-  defp outcome_class(:cached), do: "badge-info badge-soft"
-  defp outcome_class(_rules), do: "badge-warning badge-soft"
+  defp outcome_class(:ok), do: "border-success/60 bg-success/15 text-base-content"
+  defp outcome_class(:cached), do: "border-info/60 bg-info/15 text-base-content"
+  defp outcome_class(_rules), do: "border-warning/60 bg-warning/15 text-base-content"
+
+  @job_labels %{
+    "follow_up_questions" => "Setup questions",
+    "draft_profile" => "Profile draft",
+    "goal_targets" => "Goal targets",
+    "step_coach" => "Study plan",
+    "path_advice" => "Path advice"
+  }
+
+  defp job_label(name), do: Map.get(@job_labels, name, name)
 
   defp format_ms(nil), do: "–"
   defp format_ms(ms) when ms < 1_000, do: "#{ms} ms"

@@ -61,13 +61,13 @@ defmodule SkillPath.AI.Jobs.PathAdvice do
     """
     Status: #{input.status}. #{input.message}
     Pace: #{pace_text(input.pace)}
-    Steps left: #{input.steps_left}, about #{input.remaining_minutes} minutes, at #{input.minutes_per_day} min a day, #{input.days_per_week} days a week; expected finish #{input.finish_date || "unknown"}.
+    Steps left: #{input.steps_left}, about #{hours_text(input.remaining_minutes)} of study, at #{input.minutes_per_day} min a day, #{input.days_per_week} days a week; expected finish #{date_text(input.finish_date)}.
     Steps a re-plan would add (titles written from the learner's goals):
     #{Job.learner_text(Enum.join(input.added, "\n"), 1_500)}
     Steps it would remove:
     #{Job.learner_text(Enum.join(input.removed, "\n"), 1_500)}
 
-    Write a one or two sentence summary and one to three actions.
+    Write a one or two sentence summary and one to three actions. Quote times and dates as written above.
     """
   end
 
@@ -156,6 +156,12 @@ defmodule SkillPath.AI.Jobs.PathAdvice do
 
   defp count(1, noun), do: "1 #{noun}"
   defp count(n, noun), do: "#{n} #{noun}s"
+
+  defp hours_text(minutes) when minutes < 90, do: "#{minutes} minutes"
+  defp hours_text(minutes), do: "#{round(minutes / 60)} hours"
+
+  defp date_text(nil), do: "unknown"
+  defp date_text(date), do: Calendar.strftime(date, "%-d %B %Y")
 
   defp pace_text(nil), do: "not known yet"
   defp pace_text(pace), do: "steps take #{round(pace * 100)}% of their estimate"
