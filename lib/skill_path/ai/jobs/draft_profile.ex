@@ -13,6 +13,7 @@ defmodule SkillPath.AI.Jobs.DraftProfile do
 
   alias SkillPath.AI.Cast
   alias SkillPath.AI.Job
+  alias SkillPath.Catalog
   alias SkillPath.Profiles.GoalTemplates
   alias SkillPath.Profiles.HomeStacks
   alias SkillPath.Profiles.Preferences
@@ -113,16 +114,17 @@ defmodule SkillPath.AI.Jobs.DraftProfile do
 
   @impl true
   def cast(answer, input) do
-    skills = cast_skills(input.skills, answer["skills"], true)
+    index = Catalog.name_index(input.skills)
+    skills = cast_skills(index, answer["skills"], true)
     stated = answer["unmatched"] |> Cast.list() |> Enum.map(&Cast.text(&1, 60)) |> Enum.reject(&is_nil/1)
 
     draft = %{
       skills: skills,
-      unmatched: (stated ++ unknown_names(input.skills, answer["skills"])) |> Enum.uniq() |> Enum.take(10),
+      unmatched: (stated ++ unknown_names(index, answer["skills"])) |> Enum.uniq() |> Enum.take(10),
       home_stacks: cast_stacks(answer["home_stacks"]),
       years: Cast.int(answer["years"], 0, 50),
       minutes_per_day: Cast.int(answer["minutes_per_day"], 5, 240),
-      goal: cast_goal(input.skills, answer["goal"]),
+      goal: cast_goal(index, answer["goal"]),
       depth: Cast.int(answer["depth"], 0, 100) || 50,
       hands_on: Cast.int(answer["hands_on"], 0, 100) || 50,
       weak_spots: answer["weak_spots"] |> Cast.list() |> Enum.filter(&(&1 in Preferences.weak_spot_options())),

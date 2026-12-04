@@ -49,6 +49,10 @@ Updated with every feature commit. Full plan: [`docs/plan.md`](docs/plan.md).
 
 Work in progress. This section will list every network or model call the service makes.
 
+## Tests
+
+`mix test` runs the unit, integration, user-story and edge-case tests. `mix test.load` runs the load scenarios. No test calls a real LLM. See `docs/testing.md` for the layers, and `docs/algorithms.md` for what the core costs.
+
 ## Repository layout
 
 - `skills.json`: the skill graph from the starter kit.

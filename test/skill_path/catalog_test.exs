@@ -83,4 +83,44 @@ defmodule SkillPath.CatalogTest do
       assert tree |> Tree.ancestors(113) |> Enum.map(& &1.name) == ["Node.js", "JavaScript"]
     end
   end
+
+  describe "seed order" do
+    test "a deep chain seeds parents before children, whatever the input order" do
+      chain = for id <- 1..500, do: %{id: id, parent_id: if(id == 1, do: nil, else: id - 1)}
+      ordered = Catalog.parents_first(Enum.shuffle(chain))
+      positions = ordered |> Enum.with_index() |> Map.new(fn {row, i} -> {row.id, i} end)
+      assert length(ordered) == 500
+      assert Enum.all?(chain, &(is_nil(&1.parent_id) or positions[&1.parent_id] < positions[&1.id]))
+    end
+
+    test "edge cases: no rows, and rows whose parent is missing are dropped" do
+      assert Catalog.parents_first([]) == []
+      assert Catalog.parents_first([%{id: 2, parent_id: 99}]) == []
+    end
+  end
+
+  describe "name_index/1 and lookup/2" do
+    setup do
+      Catalog.seed!()
+      %{skills: Catalog.list_skills()}
+    end
+
+    test "finds the same skill as match_name/2 for every name and alias", %{skills: skills} do
+      index = Catalog.name_index(skills)
+
+      for skill <- skills, name <- [skill.name | skill.aliases] do
+        assert Catalog.lookup(index, name).id == Catalog.match_name(skills, name).id
+      end
+    end
+
+    test "edge cases: case, padding, blank, unknown, non-text", %{skills: skills} do
+      index = Catalog.name_index(skills)
+      assert Catalog.lookup(index, "  postgresql \n").name == "PostgreSQL"
+      assert Catalog.lookup(index, "") == nil
+      assert Catalog.lookup(index, "   ") == nil
+      assert Catalog.lookup(index, "No Such Skill") == nil
+      assert Catalog.lookup(index, nil) == nil
+      assert Catalog.lookup(index, 42) == nil
+    end
+  end
 end

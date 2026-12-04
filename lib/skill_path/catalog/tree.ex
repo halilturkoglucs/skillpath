@@ -5,22 +5,37 @@ defmodule SkillPath.Catalog.Tree do
   Gap analysis walks parents and siblings many times per request; building
   this struct once from the catalog avoids a query per step. Traversals stop
   on a repeated id, so a malformed parent loop cannot hang them.
+
+  Costs, for S skills and height h: `new/1` is O(S log S) (it also stores
+  every skill's depth and root, one walk up per skill, O(S·h)); `fetch/2`,
+  `depth/2`, `root/2` and `children/2` are O(log S) map lookups, effectively
+  constant; `ancestors/2` is O(h); `descendants/2` is O(size of the subtree).
   """
   alias SkillPath.Catalog.Skill
 
-  defstruct skills: %{}, children: %{}
+  defstruct skills: %{}, children: %{}, depths: %{}, roots: %{}
 
   @type t :: %__MODULE__{
           skills: %{pos_integer() => Skill.t()},
-          children: %{(pos_integer() | nil) => [pos_integer()]}
+          children: %{(pos_integer() | nil) => [pos_integer()]},
+          depths: %{pos_integer() => non_neg_integer()},
+          roots: %{pos_integer() => pos_integer()}
         }
 
   @doc "Builds a tree from a list of skills."
   @spec new([Skill.t()]) :: t()
   def new(skills) do
-    %__MODULE__{
+    tree = %__MODULE__{
       skills: Map.new(skills, &{&1.id, &1}),
       children: skills |> Enum.group_by(& &1.parent_id, & &1.id) |> Map.new(fn {k, ids} -> {k, Enum.sort(ids)} end)
+    }
+
+    walks = Map.new(skills, fn skill -> {skill.id, ancestors(tree, skill.id)} end)
+
+    %{
+      tree
+      | depths: Map.new(walks, fn {id, up} -> {id, length(up)} end),
+        roots: Map.new(walks, fn {id, up} -> {id, if(up == [], do: id, else: List.last(up).id)} end)
     }
   end
 
@@ -70,7 +85,11 @@ defmodule SkillPath.Catalog.Tree do
     walk_down(tree, Enum.map(kids, & &1.id) ++ rest, seen, Enum.reverse(kids, acc))
   end
 
-  @doc "Distance from the root: 0 for a root skill."
+  @doc "Distance from the root: 0 for a root skill (and for an unknown id)."
   @spec depth(t(), pos_integer()) :: non_neg_integer()
-  def depth(tree, id), do: tree |> ancestors(id) |> length()
+  def depth(%__MODULE__{depths: depths}, id), do: Map.get(depths, id, 0)
+
+  @doc "The top of a skill's branch (the skill itself for a root), or nil for an unknown id."
+  @spec root(t(), pos_integer()) :: Skill.t() | nil
+  def root(%__MODULE__{roots: roots, skills: skills}, id), do: skills[roots[id]]
 end

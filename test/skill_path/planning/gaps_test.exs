@@ -133,4 +133,24 @@ defmodule SkillPath.Planning.GapsTest do
       assert Gaps.context(result, @tree, 999) == nil
     end
   end
+
+  describe "status/2" do
+    test "gap, met, known and none, each found by id" do
+      result =
+        Gaps.compute(@tree, %{2 => :beginner, 4 => :advanced}, [
+          %{skill_id: 2, level: :advanced},
+          %{skill_id: 4, level: :intermediate}
+        ])
+
+      assert %{kind: :gap, current: 1, target: 3} = Gaps.status(result, 2)
+      assert %{kind: :met, current: 3, target: 2} = Gaps.status(result, 4)
+      assert %{kind: :known, source: :implied} = Gaps.status(result, 1)
+      assert %{kind: :none, current: 0} = Gaps.status(result, 7)
+    end
+
+    test "edge cases: unknown id, empty result" do
+      assert %{kind: :none} = Gaps.status(%Gaps.Result{}, 404)
+      assert %{kind: :none} = Gaps.status(Gaps.compute(@tree, %{}, []), 1)
+    end
+  end
 end

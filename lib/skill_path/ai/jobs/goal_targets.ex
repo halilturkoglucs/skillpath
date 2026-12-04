@@ -7,6 +7,7 @@ defmodule SkillPath.AI.Jobs.GoalTargets do
 
   alias SkillPath.AI.Cast
   alias SkillPath.AI.Job
+  alias SkillPath.Catalog
   alias SkillPath.Profiles.TargetSuggester
 
   @impl true
@@ -58,11 +59,12 @@ defmodule SkillPath.AI.Jobs.GoalTargets do
   @impl true
   def cast(answer, input) do
     entries = answer["targets"] |> Cast.list() |> Enum.filter(&is_map/1)
-    {found, missing} = Enum.split_with(entries, &(target_for(input.skills, &1) != []))
+    index = Catalog.name_index(input.skills)
+    {found, missing} = Enum.split_with(entries, &(target_for(index, &1) != []))
 
     targets =
       found
-      |> Enum.flat_map(&target_for(input.skills, &1))
+      |> Enum.flat_map(&target_for(index, &1))
       |> Enum.uniq_by(& &1.skill_id)
       |> Enum.take(12)
 

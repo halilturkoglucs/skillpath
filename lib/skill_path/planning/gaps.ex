@@ -49,12 +49,13 @@ defmodule SkillPath.Planning.Gaps do
 
   defmodule Result do
     @moduledoc "Gaps to close, targets already met, and every known level with its source."
-    defstruct gaps: [], met: [], known: %{}
+    defstruct gaps: [], met: [], known: %{}, by_skill: %{}
 
     @type t :: %__MODULE__{
             gaps: [Gap.t()],
             met: [%{skill: Skill.t(), current: 1..4, target: 1..4, source: Gaps.source()}],
-            known: %{pos_integer() => Gaps.known()}
+            known: %{pos_integer() => Gaps.known()},
+            by_skill: %{pos_integer() => {:gap, Gap.t()} | {:met, map()}}
           }
   end
 
@@ -102,7 +103,10 @@ defmodule SkillPath.Planning.Gaps do
         end
       end)
 
-    %Result{gaps: Enum.reverse(gaps), met: Enum.reverse(met), known: known}
+    by_skill =
+      Map.merge(Map.new(met, &{&1.skill.id, {:met, &1}}), Map.new(gaps, &{&1.skill.id, {:gap, &1}}))
+
+    %Result{gaps: Enum.reverse(gaps), met: Enum.reverse(met), known: known, by_skill: by_skill}
   end
 
   @doc "Known levels after home stacks and implied parents are applied."
@@ -242,30 +246,16 @@ defmodule SkillPath.Planning.Gaps do
     end
   end
 
-  @doc "The learner's status for one skill."
+  @doc "The learner's status for one skill: a map lookup, O(log n)."
   @spec status(Result.t(), pos_integer()) :: status()
   def status(%Result{} = result, skill_id) do
-    known = Map.get(result.known, skill_id)
-
-    cond do
-      gap = Enum.find(result.gaps, &(&1.skill.id == skill_id)) ->
-        %{kind: :gap, current: gap.current, target: gap.target, source: gap.current_source}
-
-      met = Enum.find(result.met, &(&1.skill.id == skill_id)) ->
-        %{kind: :met, current: met.current, target: met.target, source: met.source}
-
-      known ->
-        %{kind: :known, current: known.level, target: nil, source: known.source}
-
-      true ->
-        %{kind: :none, current: 0, target: nil, source: nil}
+    case {Map.get(result.by_skill, skill_id), Map.get(result.known, skill_id)} do
+      {{:gap, gap}, _known} -> %{kind: :gap, current: gap.current, target: gap.target, source: gap.current_source}
+      {{:met, met}, _known} -> %{kind: :met, current: met.current, target: met.target, source: met.source}
+      {nil, %{} = known} -> %{kind: :known, current: known.level, target: nil, source: known.source}
+      {nil, nil} -> %{kind: :none, current: 0, target: nil, source: nil}
     end
   end
 
-  defp root(tree, skill_id) do
-    case Tree.ancestors(tree, skill_id) do
-      [] -> tree.skills[skill_id]
-      ancestors -> List.last(ancestors)
-    end
-  end
+  defp root(tree, skill_id), do: Tree.root(tree, skill_id)
 end

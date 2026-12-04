@@ -184,6 +184,15 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 - **Agent's role:** I asked for AI wherever it improves the UX, loading and progress signals, and a phone-app style onboarding; the agent chose the jobs, the shared runner and the shape of the wizard.
 - **Commits:** see `git log --grep="Decision: D16"`
 
+### D17. Test first in layers, and keep the core near-linear
+
+- **When:** day 1 · **Area:** testing, performance
+- **Context:** the user asked for TDD, integration, user-story, edge-case and load tests, and for a review of the algorithms' cost.
+- **Choice:** tests in five layers (`docs/testing.md`); user stories drive the LiveViews with a scripted fake LLM; load scenarios are tagged and run with `mix test.load`. Browser end-to-end tests are skipped. Review (`docs/algorithms.md`): depth, root and gap status became O(1) lookups, AI answers match names through an index, and seed order went from O(n²) to O(n).
+- **Why:** each layer catches what the one below cannot. The load checks look at how time grows with input size, not absolute speed, so a slow machine does not fail them. Trade-off: the JavaScript hooks are checked only by hand.
+- **Agent's role:** I asked for the test layers, load tests and the algorithm review; the agent picked the scenarios and the data structures and measured before and after.
+- **Commits:** see `git log --grep="Decision: D17"`
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.

@@ -14,8 +14,12 @@ defmodule SkillPath.AI.Cast do
   def level(name) when is_binary(name), do: @level_names[name |> String.trim() |> String.downcase()]
   def level(_name), do: nil
 
-  @doc "The catalog skill a name refers to, or nil."
-  @spec skill([Catalog.Skill.t()], term()) :: Catalog.Skill.t() | nil
+  @doc """
+  The catalog skill a name refers to, or nil. Give a `Catalog.name_index/1`
+  when matching many names: each lookup is then a map access, not a scan.
+  """
+  @spec skill([Catalog.Skill.t()] | Catalog.name_index(), term()) :: Catalog.Skill.t() | nil
+  def skill(%{} = index, name), do: Catalog.lookup(index, name)
   def skill(skills, name) when is_binary(name), do: Catalog.match_name(skills, name)
   def skill(_skills, _name), do: nil
 

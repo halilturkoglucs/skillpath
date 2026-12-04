@@ -34,6 +34,29 @@ defmodule SkillPath.Catalog do
     Enum.find(skills, fn skill -> wanted in names_of(skill) end)
   end
 
+  @typedoc "Lower-cased names and aliases to skills, for O(1) lookups."
+  @type name_index :: %{String.t() => Skill.t()}
+
+  @doc """
+  An index of every name and alias, built once (O(S·a) for S skills with a
+  aliases) so each lookup is a map access instead of a scan of the catalog.
+  Use it when matching many names, for example a CV or a model's answer.
+  When two skills share a name, the first in the list wins, as with
+  `match_name/2`.
+  """
+  @spec name_index([Skill.t()]) :: name_index()
+  def name_index(skills) do
+    skills
+    |> Enum.reverse()
+    |> Enum.flat_map(fn skill -> Enum.map(names_of(skill), &{&1, skill}) end)
+    |> Map.new()
+  end
+
+  @doc "The skill a name or alias refers to, from `name_index/1`; nil when unknown or not text."
+  @spec lookup(name_index(), term()) :: Skill.t() | nil
+  def lookup(index, text) when is_binary(text), do: Map.get(index, text |> String.trim() |> String.downcase())
+  def lookup(_index, _text), do: nil
+
   @doc """
   Skills whose name or an alias contains `query`, ignoring case.
 
@@ -107,8 +130,14 @@ defmodule SkillPath.Catalog do
     |> then(fn {:ok, count} -> count end)
   end
 
-  # Orders rows so every parent precedes its children.
-  defp parents_first(rows) do
+  @doc false
+  # Orders rows so every parent precedes its children: a depth-first walk
+  # from the roots, O(n). Children go in front of the remaining rows, so
+  # each step costs only the number of children (appending to the back
+  # would copy the whole queue each time, O(n²) on a long chain). Rows
+  # whose parent is missing are never reached, so they are dropped.
+  @spec parents_first([map()]) :: [map()]
+  def parents_first(rows) do
     by_parent = Enum.group_by(rows, & &1.parent_id)
     collect(Map.get(by_parent, nil, []), by_parent, [])
   end
@@ -116,6 +145,6 @@ defmodule SkillPath.Catalog do
   defp collect([], _by_parent, acc), do: Enum.reverse(acc)
 
   defp collect([row | rest], by_parent, acc) do
-    collect(rest ++ Map.get(by_parent, row.id, []), by_parent, [row | acc])
+    collect(Map.get(by_parent, row.id, []) ++ rest, by_parent, [row | acc])
   end
 end

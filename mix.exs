@@ -29,7 +29,7 @@ defmodule SkillPath.MixProject do
 
   def cli do
     [
-      preferred_envs: [precommit: :test, check: :test]
+      preferred_envs: [precommit: :test, check: :test, "test.load": :test]
     ]
   end
 
@@ -95,6 +95,7 @@ defmodule SkillPath.MixProject do
       "ecto.setup": ["ecto.create", "ecto.migrate", "run priv/repo/seeds.exs"],
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
+      "test.load": ["ecto.create --quiet", "ecto.migrate --quiet", "test --only load"],
       "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
       "assets.build": ["compile", "tailwind skill_path", "esbuild skill_path"],
       "assets.deploy": [
