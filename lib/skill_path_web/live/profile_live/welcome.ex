@@ -17,6 +17,8 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
   use SkillPathWeb, :live_view
 
   import SkillPathWeb.AIAsync
+  import SkillPathWeb.ImportComponents
+  import SkillPathWeb.ImportFlow
   import SkillPathWeb.ProfileComponents, only: [stack_pills: 1, time_inputs: 1]
 
   alias SkillPath.AI.Cast
@@ -24,8 +26,6 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
   alias SkillPath.AI.Jobs.FollowUp
   alias SkillPath.Catalog
   alias SkillPath.Imports
-  alias SkillPath.Imports.Document
-  alias SkillPath.Imports.GitHub
   alias SkillPath.Profiles
   alias SkillPath.Profiles.GoalTemplates
   alias SkillPath.Profiles.HomeStacks
@@ -33,8 +33,6 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
   alias SkillPath.Profiles.Preferences
 
   @steps [about: "About you", questions: "A few questions", review: "Review"]
-  @max_files 3
-  @max_file_bytes 5_000_000
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -56,15 +54,9 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
        draft: nil,
        pending_draft: nil,
        basics_form: nil,
-       basics_saved?: false,
-       imports: %{files: [], texts: [], claims: [], unknown: [], errors: []},
-       github: %{name: nil, state: :none, claims: [], summary: nil}
+       basics_saved?: false
      )
-     |> allow_upload(:docs,
-       accept: ~w(.pdf .docx .txt .md .csv),
-       max_entries: @max_files,
-       max_file_size: @max_file_bytes
-     )}
+     |> init_imports()}
   end
 
   ## Step 1: about you
@@ -103,7 +95,7 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
     socket = assign(socket, about: about, cv: String.trim(params["cv"] || ""))
 
     with :ok <- enough_to_go_on(about, socket),
-         {:ok, socket} <- maybe_fetch_github(socket, String.trim(params["github"] || "")) do
+         {:ok, socket} <- fetch_github(socket, String.trim(params["github"] || "")) do
       socket = read_uploads(socket)
       input = %{about: follow_up_text(socket.assigns)}
       {:noreply, start_ai(socket, :questions, FollowUp, input, profile_id: socket.assigns.profile.id)}
@@ -170,21 +162,7 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
     {:noreply, show_draft(assign(socket, :pending_draft, draft))}
   end
 
-  def handle_async(:github, {:ok, {:ok, claims, summary}}, socket) do
-    socket = update(socket, :github, &%{&1 | state: :done, claims: claims, summary: summary})
-    {:noreply, show_draft(socket)}
-  end
-
-  def handle_async(:github, result, socket) do
-    message =
-      case result do
-        {:ok, {:error, message}} -> message
-        {:exit, _reason} -> "GitHub didn't answer. Check your connection, or skip GitHub."
-      end
-
-    socket = update(socket, :github, &%{&1 | state: {:error, message}, claims: [], summary: nil})
-    {:noreply, show_draft(socket)}
-  end
+  def handle_async(:github, result, socket), do: {:noreply, socket |> put_github(result) |> show_draft()}
 
   # Only the basics can be changed here, whatever the form sends.
   defp basics(params), do: Map.take(params, ~w(home_stacks years_experience minutes_per_day days_per_week))
@@ -199,35 +177,7 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
       else: {:error, "Write a sentence or two, or add a file, so the setup has something to go on."}
   end
 
-  defp maybe_fetch_github(socket, ""),
-    do: {:ok, assign(socket, :github, %{name: nil, state: :none, claims: [], summary: nil})}
-
-  defp maybe_fetch_github(socket, input) do
-    with {:ok, name} <- GitHub.username(input) do
-      if socket.assigns.github.name == name and socket.assigns.github.state != :none do
-        {:ok, socket}
-      else
-        catalog = socket.assigns.catalog
-
-        {:ok,
-         socket
-         |> assign(:github, %{name: name, state: :loading, claims: [], summary: nil})
-         |> start_async(:github, fn ->
-           with {:ok, repos} <- GitHub.fetch(name), do: GitHub.claims(repos, catalog)
-         end)}
-      end
-    end
-  end
-
-  defp read_uploads(socket) do
-    reads =
-      consume_uploaded_entries(socket, :docs, fn %{path: path}, entry -> {:ok, Document.read(path, entry.client_name)} end)
-
-    update(socket, :imports, &Imports.add_reads(&1, reads, socket.assigns.catalog))
-  end
-
-  defp cv_text(%{cv: cv, imports: imports}),
-    do: Enum.join([cv | Enum.map(imports.texts, fn {name, text} -> "From #{name}:\n#{text}" end)], "\n\n")
+  defp cv_text(%{cv: cv} = assigns), do: source_text(assigns, cv)
 
   # Follow-up questions need something to ask about: the learner's words, else the start of their files.
   defp follow_up_text(%{about: about} = assigns) do
@@ -238,10 +188,10 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
   defp show_draft(%{assigns: %{pending_draft: nil}} = socket), do: socket
   defp show_draft(%{assigns: %{github: %{state: :loading}}} = socket), do: socket
 
-  defp show_draft(%{assigns: %{pending_draft: draft, imports: imports, github: github, profile: profile}} = socket) do
+  defp show_draft(%{assigns: %{pending_draft: draft, imports: imports, profile: profile}} = socket) do
     draft = %{
       draft
-      | skills: Imports.merge(draft.skills, imports.claims ++ github.claims),
+      | skills: Imports.merge(draft.skills, claims(socket.assigns)),
         unmatched: Enum.uniq(draft.unmatched ++ imports.unknown),
         home_stacks: Enum.uniq(profile.home_stacks ++ draft.home_stacks)
     }
@@ -256,12 +206,7 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
 
   # Only what the draft offered can be saved; values are re-checked here.
   defp choices(params, %{draft: draft, profile: profile}) do
-    picked = Map.get(params, "skills", %{})
-
-    skills =
-      for skill <- draft.skills,
-          %{"on" => "true"} = row <- [picked[to_string(skill.skill_id)] || %{}],
-          do: %{skill_id: skill.skill_id, level: Cast.level(row["level"]) || skill.level, evidence: skill[:evidence]}
+    skills = picked_skills(params, draft.skills)
 
     %{
       basics: %{
@@ -490,41 +435,12 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
           <p :if={@draft.skills == []} class="text-sm text-base-content/80">
             No skills found. You can add them on your profile.
           </p>
-          <div
+          <.claim_row
             :for={skill <- @draft.skills}
-            class="flex flex-wrap items-center gap-3 rounded-box border border-base-300 p-2"
             id={"review-skill-#{skill.skill_id}"}
-          >
-            <input type="hidden" name={"skills[#{skill.skill_id}][on]"} value="false" />
-            <input
-              type="checkbox"
-              class="checkbox checkbox-sm"
-              name={"skills[#{skill.skill_id}][on]"}
-              value="true"
-              checked
-              id={"keep-skill-#{skill.skill_id}"}
-            />
-            <label for={"keep-skill-#{skill.skill_id}"} class="min-w-32 flex-1 font-medium">
-              {@skill_names[skill.skill_id]}
-              <span :if={skill.evidence} class="block text-xs font-normal text-base-content/75">{skill.evidence}</span>
-              <span
-                :if={skill[:note]}
-                class="mt-0.5 flex items-center gap-1 text-xs font-normal text-warning-content"
-              >
-                <.icon name="hero-arrows-right-left-mini" class="size-3" /> {skill[:note]}
-              </span>
-            </label>
-            <label class="sr-only" for={"level-#{skill.skill_id}"}>Level for {@skill_names[
-              skill.skill_id
-            ]}</label>
-            <select
-              name={"skills[#{skill.skill_id}][level]"}
-              id={"level-#{skill.skill_id}"}
-              class="select select-sm w-36"
-            >
-              {Phoenix.HTML.Form.options_for_select(Level.options(), skill.level)}
-            </select>
-          </div>
+            skill={skill}
+            name={@skill_names[skill.skill_id]}
+          />
         </fieldset>
 
         <fieldset :if={@draft.unmatched != []} class="space-y-2" id="review-custom">
@@ -707,145 +623,6 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
     </section>
     """
   end
-
-  attr :uploads, :map, required: true
-  attr :imports, :map, required: true
-  attr :github, :map, required: true
-
-  # Files and GitHub, on the first step.
-  defp sources(assigns) do
-    ~H"""
-    <div class="space-y-3 rounded-box border border-base-300 p-3" id="sources">
-      <div>
-        <h3 class="text-sm font-semibold">Add files or GitHub (optional)</h3>
-        <p class="text-xs text-base-content/80">
-          A CV, a LinkedIn or Proxify PDF export, notes, or a skills CSV (skill,level). Up to 3 files,
-          5 MB each. Files are read once and not stored. Nothing is fetched from LinkedIn or Proxify.
-        </p>
-      </div>
-      <label
-        class="flex cursor-pointer flex-col items-center gap-1 rounded-box border-2 border-dashed border-base-content/25 p-4 text-sm transition hover:border-primary hover:bg-primary/5 focus-within:border-primary"
-        phx-drop-target={@uploads.docs.ref}
-      >
-        <.icon name="hero-arrow-up-tray" class="size-5" />
-        <span>Drop files here or <span class="link link-primary">choose files</span></span>
-        <span class="text-xs text-base-content/75">PDF, Word (.docx), text, Markdown or CSV</span>
-        <.live_file_input upload={@uploads.docs} class="sr-only" />
-      </label>
-      <p :for={err <- upload_errors(@uploads.docs)} class="text-sm text-error" role="alert">
-        {upload_error(err)}
-      </p>
-      <ul
-        :if={@uploads.docs.entries != [] or @imports.files != []}
-        class="space-y-1 text-sm"
-        id="upload-list"
-      >
-        <li
-          :for={entry <- @uploads.docs.entries}
-          class="flex items-center gap-2"
-          id={"upload-#{entry.ref}"}
-        >
-          <.icon name="hero-document-text" class="size-4 shrink-0" />
-          <span class="min-w-0 flex-1 truncate">{entry.client_name}</span>
-          <progress
-            class="progress progress-primary w-20"
-            value={entry.progress}
-            max="100"
-            aria-label={"Uploading #{entry.client_name}"}
-          ></progress>
-          <span :for={err <- upload_errors(@uploads.docs, entry)} class="text-xs text-error">{upload_error(
-            err
-          )}</span>
-          <button
-            type="button"
-            class="btn btn-ghost btn-xs"
-            phx-click="cancel_upload"
-            phx-value-ref={entry.ref}
-            aria-label={"Remove #{entry.client_name}"}
-          >
-            <.icon name="hero-x-mark" class="size-4" />
-          </button>
-        </li>
-        <li :for={file <- @imports.files} class="flex items-center gap-2" id={"imported-#{file.name}"}>
-          <.icon name="hero-check-circle" class="size-4 shrink-0 text-success" />
-          <span class="min-w-0 flex-1 truncate">{file.name} · read, {file.detail}</span>
-          <button
-            type="button"
-            class="btn btn-ghost btn-xs"
-            phx-click="remove_import"
-            phx-value-name={file.name}
-            aria-label={"Remove #{file.name}"}
-          >
-            <.icon name="hero-x-mark" class="size-4" />
-          </button>
-        </li>
-      </ul>
-      <label class="flex flex-col gap-1 text-sm" for="github">
-        GitHub user name or profile link
-        <input
-          type="text"
-          name="github"
-          id="github"
-          value={@github.name}
-          maxlength="100"
-          autocomplete="off"
-          spellcheck="false"
-          class="input input-sm w-full sm:w-80"
-          placeholder="octocat or https://github.com/octocat"
-        />
-        <span class="text-xs text-base-content/75">
-          Reads your public repos' languages and topics from api.github.com. No sign-in.
-        </span>
-      </label>
-    </div>
-    """
-  end
-
-  defp upload_error(:too_large), do: "That file is over 5 MB."
-  defp upload_error(:too_many_files), do: "Up to 3 files at a time."
-  defp upload_error(:not_accepted), do: "Only PDF, Word (.docx), text, Markdown or CSV files."
-  defp upload_error(_other), do: "That file couldn't be uploaded. Try again."
-
-  attr :imports, :map, required: true
-  attr :github, :map, required: true
-
-  # What was read from files and GitHub, and what couldn't be.
-  defp import_summary(assigns) do
-    assigns = assign(assigns, :errors, assigns.imports.errors ++ github_error(assigns.github))
-
-    ~H"""
-    <div :if={@imports.files != [] or @github.state != :none or @errors != []} class="mt-2 space-y-2">
-      <p
-        class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/85"
-        id="import-summary"
-      >
-        <span :for={file <- @imports.files} class="inline-flex items-center gap-1">
-          <.icon name="hero-document-check-mini" class="size-4 text-success" /> {file.name}: {file.detail}
-        </span>
-        <span :if={@github.state == :loading} class="inline-flex items-center gap-1" role="status">
-          <span class="loading loading-spinner loading-xs"></span> Reading your GitHub repos…
-        </span>
-        <span :if={@github.summary} class="inline-flex items-center gap-1">
-          <.icon name="hero-code-bracket-mini" class="size-4 text-success" /> {@github.summary}
-        </span>
-      </p>
-      <div
-        :if={@errors != []}
-        class="alert alert-warning alert-soft items-start text-sm"
-        role="status"
-        id="import-errors"
-      >
-        <.icon name="hero-exclamation-triangle" class="size-5" />
-        <ul>
-          <li :for={error <- @errors}>{error}</li>
-        </ul>
-      </div>
-    </div>
-    """
-  end
-
-  defp github_error(%{state: {:error, message}}), do: [message]
-  defp github_error(_github), do: []
 
   attr :id, :string, required: true
   attr :name, :string, required: true

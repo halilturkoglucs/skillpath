@@ -171,4 +171,59 @@ defmodule SkillPath.ProfilesTest do
       assert Enum.sort(profile.excluded_skill_ids) == [3, 4]
     end
   end
+
+  describe "apply_onboarding/2" do
+    test "saves basics, skills, custom skills and a template goal together", %{profile: profile} do
+      pg = Catalog.match_name(Catalog.list_skills(), "PostgreSQL")
+
+      choices = %{
+        basics: %{minutes_per_day: 30},
+        skills: [%{skill_id: pg.id, level: :advanced, evidence: "CV"}],
+        custom: ["Prisma ORM"],
+        goal: %{template: "elixir_backend"}
+      }
+
+      assert {:ok, profile} = Profiles.apply_onboarding(profile, choices)
+      assert profile.minutes_per_day == 30
+      assert Enum.any?(profile.skills, &(&1.skill_id == pg.id and &1.source == :onboarding))
+      assert Enum.any?(profile.skills, &(&1.skill.name == "Prisma ORM"))
+      assert [%{template: "elixir_backend"}] = profile.goals
+    end
+
+    test "edge case: one bad value saves nothing", %{profile: profile} do
+      pg = Catalog.match_name(Catalog.list_skills(), "PostgreSQL")
+      choices = %{basics: %{minutes_per_day: 5}, skills: [%{skill_id: pg.id, level: :advanced}], custom: [], goal: nil}
+      assert {:error, _} = Profiles.apply_onboarding(profile, choices)
+      assert Profiles.get_profile!(profile.id).skills == []
+    end
+  end
+
+  describe "apply_import/2" do
+    test "adds and updates skills marked as from the learner's sources", %{profile: profile} do
+      [pg, rust] = for name <- ["PostgreSQL", "Rust"], do: Catalog.match_name(Catalog.list_skills(), name)
+      {:ok, _} = Profiles.put_skill(profile, %{skill_id: pg.id, level: :beginner})
+
+      choices = %{
+        skills: [%{skill_id: pg.id, level: :advanced, evidence: "CV"}, %{skill_id: rust.id, level: :beginner}],
+        custom: ["Zig-ish"]
+      }
+
+      assert {:ok, profile} = Profiles.apply_import(profile, choices)
+
+      by_name = Map.new(profile.skills, &{&1.skill.name, &1})
+      assert %{level: :advanced, source: :import, evidence: "CV"} = by_name["PostgreSQL"]
+      assert %{source: :import} = by_name["Rust"]
+      assert %{source: :import} = by_name["Zig-ish"]
+      assert profile.goals == []
+    end
+
+    test "edge cases: nothing chosen changes nothing; an unknown skill id saves nothing", %{profile: profile} do
+      assert {:ok, %{skills: []}} = Profiles.apply_import(profile, %{skills: [], custom: []})
+
+      assert {:error, _} =
+               Profiles.apply_import(profile, %{skills: [%{skill_id: 999_999, level: :beginner}], custom: ["Zig-ish"]})
+
+      assert Profiles.get_profile!(profile.id).skills == []
+    end
+  end
 end

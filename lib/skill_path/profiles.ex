@@ -59,7 +59,6 @@ defmodule SkillPath.Profiles do
 
   @doc "A changeset for profile forms."
   @spec change_profile(Profile.t(), map()) :: Ecto.Changeset.t()
-  ## Goals
   def change_profile(%Profile{} = profile, attrs \\ %{}), do: Profile.changeset(profile, attrs)
 
   @doc """
@@ -104,8 +103,8 @@ defmodule SkillPath.Profiles do
   def apply_onboarding(%Profile{} = profile, choices) do
     Repo.transaction(fn ->
       with {:ok, profile} <- update_profile(profile, choices.basics),
-           :ok <- put_onboarding_skills(profile, choices.skills),
-           :ok <- put_custom_skills(profile, choices.custom),
+           :ok <- put_skills(profile, choices.skills, :onboarding),
+           :ok <- put_custom_skills(profile, choices.custom, :onboarding),
            :ok <- put_onboarding_goal(profile, choices.goal) do
         get_profile!(profile.id)
       else
@@ -114,32 +113,57 @@ defmodule SkillPath.Profiles do
     end)
   end
 
-  defp put_onboarding_skills(profile, skills) do
+  @doc """
+  Saves skills the learner kept from sources added after setup (files,
+  pasted text, GitHub), all or nothing, with source `:import`. Names missing
+  from the catalog become custom skills.
+  """
+  @spec apply_import(Profile.t(), %{skills: [map()], custom: [String.t()]}) :: {:ok, Profile.t()} | {:error, term()}
+  def apply_import(%Profile{} = profile, choices) do
+    Repo.transaction(fn ->
+      with :ok <- put_skills(profile, choices.skills, :import),
+           :ok <- put_custom_skills(profile, choices.custom, :import) do
+        get_profile!(profile.id)
+      else
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end)
+  end
+
+  # SQLite does not name a broken foreign key, so Ecto cannot turn it into a
+  # changeset error: unknown skill ids are caught here, in one query.
+  defp put_skills(profile, skills, source) do
+    ids = skills |> Enum.map(& &1.skill_id) |> Enum.uniq()
+    known = Repo.aggregate(from(s in Catalog.Skill, where: s.id in ^ids), :count)
+    if known == length(ids), do: insert_skills(profile, skills, source), else: {:error, :unknown_skill}
+  end
+
+  defp insert_skills(profile, skills, source) do
     Enum.reduce_while(skills, :ok, fn skill, :ok ->
-      case put_skill(profile, Map.put(skill, :source, :onboarding)) do
+      case put_skill(profile, Map.put(skill, :source, source)) do
         {:ok, _} -> {:cont, :ok}
         {:error, changeset} -> {:halt, {:error, changeset}}
       end
     end)
   end
 
-  defp put_custom_skills(profile, names) do
+  defp put_custom_skills(profile, names, source) do
     catalog = Catalog.list_skills()
 
     Enum.reduce_while(names, :ok, fn name, :ok ->
       with nil <- Catalog.match_name(catalog, name),
            {:ok, skill} <- Catalog.create_custom_skill(%{name: name}),
-           {:ok, _} <- put_skill(profile, %{skill_id: skill.id, level: :intermediate, source: :onboarding}) do
+           {:ok, _} <- put_skill(profile, %{skill_id: skill.id, level: :intermediate, source: source}) do
         {:cont, :ok}
       else
-        %{id: id} -> put_known(profile, id)
+        %{id: id} -> put_known(profile, id, source)
         {:error, changeset} -> {:halt, {:error, changeset}}
       end
     end)
   end
 
-  defp put_known(profile, skill_id) do
-    case put_skill(profile, %{skill_id: skill_id, level: :intermediate, source: :onboarding}) do
+  defp put_known(profile, skill_id, source) do
+    case put_skill(profile, %{skill_id: skill_id, level: :intermediate, source: source}) do
       {:ok, _} -> {:cont, :ok}
       {:error, changeset} -> {:halt, {:error, changeset}}
     end
