@@ -45,6 +45,7 @@ defmodule SkillPathWeb.ProfileComponents do
           :if={@editing}
           for={@form}
           id="basics-form"
+          phx-change="validate_basics"
           phx-submit="save_basics"
           class="grid gap-x-4 sm:grid-cols-2"
         >
@@ -93,34 +94,72 @@ defmodule SkillPathWeb.ProfileComponents do
   attr :form, Phoenix.HTML.Form, required: true
 
   def time_inputs(assigns) do
+    minutes = to_int(assigns.form[:minutes_per_day].value, 20)
+    days = to_int(assigns.form[:days_per_week].value, 5)
+    assigns = assign(assigns, minutes: minutes, days: days, weekly: minutes * days)
+
     ~H"""
-    <.input
-      field={@form[:minutes_per_day]}
-      type="select"
-      label="Minutes per day"
-      options={[
-        {"15 min", 15},
-        {"20 min (before standup)", 20},
-        {"30 min", 30},
-        {"45 min", 45},
-        {"1 hour", 60},
-        {"90 min", 90},
-        {"2 hours", 120},
-        {"3 hours", 180}
-      ]}
-    />
+    <div class="fieldset sm:col-span-2" id="time-inputs">
+      <label for={@form[:minutes_per_day].id} class="label mb-1">Time to learn each day</label>
+      <input
+        type="range"
+        id={@form[:minutes_per_day].id}
+        name={@form[:minutes_per_day].name}
+        value={@minutes}
+        min="10"
+        max="180"
+        step="5"
+        class="range range-sm range-primary w-full"
+      />
+      <div class="mt-2 flex flex-wrap items-baseline gap-2">
+        <span class="text-2xl font-semibold text-primary" id="minutes-value">{duration_text(@minutes)}</span>
+        <span class="text-sm text-base-content/70">{minutes_hint(@minutes)}</span>
+      </div>
+      <p
+        :for={msg <- Enum.map(@form[:minutes_per_day].errors, &translate_error/1)}
+        class="mt-1 text-sm text-error"
+      >
+        {msg}
+      </p>
+    </div>
     <.input
       field={@form[:days_per_week]}
       type="select"
       label="Days per week"
       options={Enum.to_list(1..7)}
     />
+    <div class="flex items-end pb-3 text-sm text-base-content/70" id="weekly-total">
+      ≈ {duration_text(@weekly)} a week
+    </div>
     """
   end
 
+  defp to_int(value, _default) when is_integer(value), do: value
+
+  defp to_int(value, default) when is_binary(value) do
+    case Integer.parse(value) do
+      {int, _} -> int
+      :error -> default
+    end
+  end
+
+  defp to_int(_value, default), do: default
+
+  @doc ~s(Minutes as text, for example "20 min" or "1 h 30 min".)
+  @spec duration_text(non_neg_integer()) :: String.t()
+  def duration_text(minutes) when minutes < 60, do: "#{minutes} min"
+  def duration_text(minutes) when rem(minutes, 60) == 0, do: "#{div(minutes, 60)} h"
+  def duration_text(minutes), do: "#{div(minutes, 60)} h #{rem(minutes, 60)} min"
+
+  defp minutes_hint(minutes) when minutes <= 15, do: "A quick daily habit. Small steps still add up."
+  defp minutes_hint(minutes) when minutes <= 25, do: "20 minutes before standup goes a long way."
+  defp minutes_hint(minutes) when minutes <= 45, do: "A focused session most days. Steady progress."
+  defp minutes_hint(minutes) when minutes <= 90, do: "Room for hands-on practice every day."
+  defp minutes_hint(_minutes), do: "Deep-work sessions. Pace yourself."
+
   @doc "A profile's learning time, for example \"20 min/day · 5 days/week\"."
   @spec time_text(map()) :: String.t()
-  def time_text(profile), do: "#{profile.minutes_per_day} min/day · #{profile.days_per_week} days/week"
+  def time_text(profile), do: "#{duration_text(profile.minutes_per_day)}/day · #{profile.days_per_week} days/week"
 
   defp deadline_text(nil), do: ""
   defp deadline_text(date), do: " · deadline #{Calendar.strftime(date, "%d %b %Y")}"

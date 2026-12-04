@@ -31,6 +31,11 @@ defmodule SkillPathWeb.ProfileLive.Show do
     {:noreply, update(socket, :editing_basics, &(!&1))}
   end
 
+  def handle_event("validate_basics", %{"profile" => params}, socket) do
+    changeset = Profiles.change_profile(socket.assigns.profile, params)
+    {:noreply, assign(socket, :basics_form, to_form(changeset, action: :validate))}
+  end
+
   def handle_event("save_basics", %{"profile" => params}, socket) do
     case Profiles.update_profile(socket.assigns.profile, params) do
       {:ok, profile} ->
