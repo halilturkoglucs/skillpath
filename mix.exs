@@ -12,7 +12,8 @@ defmodule SkillPath.MixProject do
       deps: deps(),
       compilers: [:phoenix_live_view] ++ Mix.compilers(),
       listeners: [Phoenix.CodeReloader],
-      dialyzer: [plt_add_apps: [:mix, :ex_unit]]
+      dialyzer: [plt_add_apps: [:mix, :ex_unit]],
+      usage_rules: usage_rules()
     ]
   end
 
@@ -29,6 +30,14 @@ defmodule SkillPath.MixProject do
   def cli do
     [
       preferred_envs: [precommit: :test, check: :test]
+    ]
+  end
+
+  # Rules for coding agents, synced into AGENTS.md by `mix usage_rules.sync`.
+  defp usage_rules do
+    [
+      file: "AGENTS.md",
+      usage_rules: ["phoenix:all", "usage_rules:all", {:sobelow, link: :markdown}]
     ]
   end
 
@@ -98,7 +107,7 @@ defmodule SkillPath.MixProject do
         "deps.unlock --unused",
         "format",
         "credo --strict",
-        "sobelow --config",
+        "sobelow --config --exit low",
         "deps.audit",
         "test"
       ],

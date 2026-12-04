@@ -1,0 +1,49 @@
+{
+  "extraKnownMarketplaces": {
+    "elixir-phoenix-guide": {
+      "source": {
+        "source": "github",
+        "repo": "j-morgan6/elixir-phoenix-guide"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "elixir-phoenix-guide@elixir-phoenix-guide": true
+  },
+  "permissions": {
+    "deny": [
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push --force-with-lease:*)",
+      "Bash(git rebase:*)",
+      "Bash(git commit --amend:*)",
+      "Bash(git reset --hard:*)",
+      "Read(./.env)",
+      "Read(./.env.*)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/format_file.sh\""
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/quick_check.sh\"",
+            "timeout": 180
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -79,6 +79,30 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** see `git log --grep="Decision: D3"`
 - **Looking back:**
 
+### D4. Agent setup: project rules, hooks and guard rails in the repo
+
+- **When:** day 1
+- **Area:** agent setup
+- **Context:** my coding agent writes most of the Elixir, so its rules and guard rails decide code quality. Judges also read the agent files.
+- **Options considered:** rules in my personal global config; everything in the repo (`CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`, hooks).
+- **Choice:** everything in the repo. `CLAUDE.md` imports `AGENTS.md`, which `mix usage_rules.sync` fills with the official Phoenix, Elixir, OTP and Sobelow rules. Hooks format each edited file and block the end of a turn until the code compiles without warnings and passes `credo --strict`. Permission rules deny force-push, rebase, amend and hard reset, because the history is scored. A `commit-msg` git hook flags commits without a `Decision:` trailer. A script exports session logs, redacts personal data, then scans for leaks. The `elixir-phoenix-guide` plugin (MIT, no network calls, reviewed before install) adds Elixir skills.
+- **Why:** anyone who clones the repo gets the same agent behaviour. Trade-off: the Stop hook adds a few seconds to turns that change code.
+- **Agent's role:** I set the goals (idiomatic code, protected history, redacted logs). The agent wrote the hooks and the script. Its first leak scan flagged the script's own regex; it tightened the pattern. I asked it to also hide my name, which the first version missed.
+- **Commits:** see `git log --grep="Decision: D4"`
+- **Looking back:**
+
+### D5. The agent feature calls the local Claude Code CLI, never an API key
+
+- **When:** day 1
+- **Area:** agent feature
+- **Context:** the agent feature needs an LLM. Judges run the service on their own machine. A required API key or secret could block the run or put a secret at risk.
+- **Options considered:** Anthropic API with a key in an env var; a local Ollama model; the `claude` CLI already signed in on the machine, in print mode.
+- **Choice:** the service shells out to `claude -p` with JSON output, under a supervised task with a timeout. Without the CLI, or on any failure, it falls back to a rule-based result from the skill graph and says so on screen. Extension, for tie-breaks only: an optional provider chain (for example Anthropic API, then another provider, then a local model), used only when keys are present, with the model picked by task complexity.
+- **Why:** no key, no `.env`, nothing to configure for the core service. The rule-based path means every capability works offline. Trade-off: a CLI call is slower than a direct API call.
+- **Agent's role:** the agent proposed the Anthropic API with a key. I overruled it: no secret may be needed to run the entry. I added the provider chain as an extension.
+- **Commits:** see `git log --grep="Decision: D5"`
+- **Looking back:**
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
