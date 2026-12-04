@@ -163,6 +163,18 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** see `git log --grep="Decision: D10"`
 - **Looking back:**
 
+### D11. Tabbed profile page, WCAG AA contrast, realism check
+
+- **When:** day 1
+- **Area:** UI and accessibility
+- **Context:** one long page was hard to follow; the path ignored a changed daily time; nothing warned when goals did not fit the time.
+- **Options considered:** separate pages per step; tabs on one LiveView with the tab in the URL.
+- **Choice:** tabs (Profile, Goals, Gaps, Path) via `?tab=`, summary tiles, gaps grouped by area with a dependency panel, a realism check that suggests daily minutes (at most 3 h), the path rescheduled at the current daily time. Light theme colours darkened to pass WCAG AA; skip link, focus ring, reduced motion, labelled controls.
+- **Why:** same data, less scrolling, shareable links. A11y and tiles are tie-break extensions.
+- **Agent's role:** I asked for tabs, grouping, the dependency tree, the warning, a11y and tiles; the agent found the stale-minutes cause and chose the 3 h cap.
+- **Commits:** see `git log --grep="Decision: D11"`
+- **Looking back:**
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.

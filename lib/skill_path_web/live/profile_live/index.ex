@@ -70,7 +70,7 @@ defmodule SkillPathWeb.ProfileLive.Index do
 
         <section class="md:col-span-2">
           <div id="profiles" phx-update="stream" class="grid gap-4 sm:grid-cols-2">
-            <div id="profiles-empty" class="hidden only:block text-base-content/60">
+            <div id="profiles-empty" class="hidden only:block text-base-content/75">
               No profiles yet. Create one to start.
             </div>
             <div
@@ -89,9 +89,9 @@ defmodule SkillPathWeb.ProfileLive.Index do
                   >
                     {stack}
                   </span>
-                  <span :if={profile.home_stacks == []} class="text-sm text-base-content/60">No home stack set</span>
+                  <span :if={profile.home_stacks == []} class="text-sm text-base-content/75">No home stack set</span>
                 </div>
-                <p class="text-sm text-base-content/70">
+                <p class="text-sm text-base-content/80">
                   {profile.years_experience} years · {time_text(profile)}
                 </p>
                 <div class="card-actions justify-end">

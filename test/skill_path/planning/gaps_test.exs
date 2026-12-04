@@ -101,4 +101,36 @@ defmodule SkillPath.Planning.GapsTest do
       assert Gaps.compute(@tree, %{}, [%{skill_id: 999, level: :expert}]).gaps == []
     end
   end
+
+  describe "grouped/2 and context/3" do
+    setup do
+      %{
+        result:
+          Gaps.compute(@tree, %{}, [
+            %{skill_id: 3, level: :intermediate, serves: [1, 2]},
+            %{skill_id: 2, level: :intermediate, serves: [1]},
+            %{skill_id: 7, level: :beginner, serves: [2]}
+          ])
+      }
+    end
+
+    test "groups by branch root, parents before children", %{result: result} do
+      assert [%{root: %{name: "JavaScript"}, gaps: js}, %{root: %{name: "Project Management"}, gaps: pm}] =
+               Gaps.grouped(result, @tree)
+
+      assert names(js) == ["JavaScript", "Node.js", "Next.js"]
+      assert names(pm) == ["Jira"]
+    end
+
+    test "context shows the chain down to the skill and what it builds towards", %{result: result} do
+      %{chain: chain, below: []} = Gaps.context(result, @tree, 3)
+
+      assert Enum.map(chain, fn {skill, status} -> {skill.name, status.kind} end) ==
+               [{"JavaScript", :gap}, {"Node.js", :gap}, {"Next.js", :gap}]
+
+      %{below: below} = Gaps.context(result, @tree, 1)
+      assert Enum.map(below, fn {skill, depth, _status} -> {skill.name, depth} end) == [{"Node.js", 1}, {"Next.js", 2}]
+      assert Gaps.context(result, @tree, 999) == nil
+    end
+  end
 end

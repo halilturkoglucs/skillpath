@@ -189,4 +189,83 @@ defmodule SkillPath.Planning.Gaps do
       {sibling, _level} -> sibling
     end
   end
+
+  ## Presentation helpers
+
+  @type status :: %{
+          kind: :gap | :met | :known | :none,
+          current: 0..4,
+          target: 0..4 | nil,
+          source: source() | nil
+        }
+
+  @doc """
+  Gaps grouped by skill family (the root of each skill's branch), parents
+  before children inside each group so prerequisites come first. Groups that
+  serve more goals come first.
+  """
+  @spec grouped(Result.t(), Tree.t()) :: [%{root: Skill.t(), gaps: [Gap.t()]}]
+  def grouped(%Result{gaps: gaps}, %Tree{} = tree) do
+    gaps
+    |> Enum.group_by(&root(tree, &1.skill.id))
+    |> Enum.map(fn {root, gaps} ->
+      %{root: root, gaps: Enum.sort_by(gaps, &{Tree.depth(tree, &1.skill.id), &1.reason != :prerequisite, &1.skill.name})}
+    end)
+    |> Enum.sort_by(fn %{root: root, gaps: gaps} ->
+      {-(gaps |> Enum.map(&length(&1.serves)) |> Enum.max()), -length(gaps), root.name}
+    end)
+  end
+
+  @doc """
+  The dependency context of a skill: its chain from the root of its branch
+  down to the skill, and the skills below it that the goal involves, each
+  with the learner's status.
+  """
+  @spec context(Result.t(), Tree.t(), pos_integer()) ::
+          %{chain: [{Skill.t(), status()}], below: [{Skill.t(), non_neg_integer(), status()}]} | nil
+  def context(%Result{} = result, %Tree{} = tree, skill_id) do
+    case Tree.fetch(tree, skill_id) do
+      {:ok, skill} ->
+        chain = tree |> Tree.ancestors(skill_id) |> Enum.reverse([skill])
+        base_depth = Tree.depth(tree, skill_id)
+
+        below =
+          tree
+          |> Tree.descendants(skill_id)
+          |> Enum.map(&{&1, Tree.depth(tree, &1.id) - base_depth, status(result, &1.id)})
+          |> Enum.filter(fn {_skill, _depth, status} -> status.kind in [:gap, :met] end)
+
+        %{chain: Enum.map(chain, &{&1, status(result, &1.id)}), below: below}
+
+      :error ->
+        nil
+    end
+  end
+
+  @doc "The learner's status for one skill."
+  @spec status(Result.t(), pos_integer()) :: status()
+  def status(%Result{} = result, skill_id) do
+    known = Map.get(result.known, skill_id)
+
+    cond do
+      gap = Enum.find(result.gaps, &(&1.skill.id == skill_id)) ->
+        %{kind: :gap, current: gap.current, target: gap.target, source: gap.current_source}
+
+      met = Enum.find(result.met, &(&1.skill.id == skill_id)) ->
+        %{kind: :met, current: met.current, target: met.target, source: met.source}
+
+      known ->
+        %{kind: :known, current: known.level, target: nil, source: known.source}
+
+      true ->
+        %{kind: :none, current: 0, target: nil, source: nil}
+    end
+  end
+
+  defp root(tree, skill_id) do
+    case Tree.ancestors(tree, skill_id) do
+      [] -> tree.skills[skill_id]
+      ancestors -> List.last(ancestors)
+    end
+  end
 end

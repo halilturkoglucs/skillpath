@@ -13,6 +13,7 @@ defmodule SkillPathWeb.ProfileComponents do
   attr :profile, :map, required: true
   attr :form, :map, required: true
   attr :editing, :boolean, required: true
+  attr :stats, :map, required: true, doc: "skills, goals, gaps and finish for the summary tiles"
 
   def profile_header(assigns) do
     ~H"""
@@ -21,7 +22,7 @@ defmodule SkillPathWeb.ProfileComponents do
         <div class="flex items-start justify-between gap-4">
           <div>
             <h1 class="text-2xl font-semibold">{@profile.name}</h1>
-            <div class="mt-1 flex flex-wrap items-center gap-1 text-sm text-base-content/70">
+            <div class="mt-1 flex flex-wrap items-center gap-1 text-sm text-base-content/80">
               <span
                 :for={stack <- @profile.home_stacks}
                 class="badge badge-sm badge-primary badge-soft"
@@ -41,6 +42,36 @@ defmodule SkillPathWeb.ProfileComponents do
             <.icon name="hero-pencil-square" class="size-4" /> {if @editing, do: "Close", else: "Edit"}
           </button>
         </div>
+        <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4" id="summary-tiles">
+          <.summary_tile
+            icon="hero-academic-cap"
+            label="Skills"
+            value={@stats.skills}
+            tab="profile"
+            profile={@profile}
+          />
+          <.summary_tile
+            icon="hero-flag"
+            label="Goals"
+            value={"#{@stats.goals} of 3"}
+            tab="goals"
+            profile={@profile}
+          />
+          <.summary_tile
+            icon="hero-puzzle-piece"
+            label="To learn"
+            value={@stats.gaps}
+            tab="gaps"
+            profile={@profile}
+          />
+          <.summary_tile
+            icon="hero-calendar-days"
+            label={finish_label(@stats.finish)}
+            value={finish_value(@stats.finish)}
+            tab="path"
+            profile={@profile}
+          />
+        </dl>
         <.form
           :if={@editing}
           for={@form}
@@ -60,6 +91,56 @@ defmodule SkillPathWeb.ProfileComponents do
         </.form>
       </div>
     </section>
+    """
+  end
+
+  attr :icon, :string, required: true
+  attr :label, :string, required: true
+  attr :value, :any, required: true
+  attr :tab, :string, required: true
+  attr :profile, :map, required: true
+
+  defp summary_tile(assigns) do
+    ~H"""
+    <.link
+      patch={~p"/profiles/#{@profile}?tab=#{@tab}"}
+      class="rounded-box border border-base-300 bg-base-100 px-3 py-2 transition hover:border-primary"
+      id={"tile-#{@tab}"}
+    >
+      <dt class="flex items-center gap-1 text-xs text-base-content/80">
+        <.icon name={@icon} class="size-4" /> {@label}
+      </dt>
+      <dd class="text-xl font-semibold">{@value}</dd>
+    </.link>
+    """
+  end
+
+  defp finish_label({:path, _date}), do: "Path finishes"
+  defp finish_label({:estimate, _date}), do: "Could finish"
+  defp finish_label(nil), do: "Finish"
+
+  defp finish_value({_kind, date}), do: Calendar.strftime(date, "%b %Y")
+  defp finish_value(nil), do: "—"
+
+  @doc "A prompt that points to the next tab."
+  attr :title, :string, required: true
+  attr :text, :string, required: true
+  attr :tab, :string, required: true
+  attr :profile, :map, required: true
+
+  def next_card(assigns) do
+    ~H"""
+    <.link
+      patch={~p"/profiles/#{@profile}?tab=#{@tab}"}
+      class="flex items-center gap-3 rounded-box border border-primary bg-primary/5 p-4 transition hover:bg-primary/10"
+      id={"next-#{@tab}"}
+    >
+      <div class="flex-1">
+        <p class="font-semibold">{@title}</p>
+        <p class="text-sm text-base-content/80">{@text}</p>
+      </div>
+      <.icon name="hero-arrow-right" class="size-5" />
+    </.link>
     """
   end
 
@@ -113,7 +194,7 @@ defmodule SkillPathWeb.ProfileComponents do
       />
       <div class="mt-2 flex flex-wrap items-baseline gap-2">
         <span class="text-2xl font-semibold text-primary" id="minutes-value">{duration_text(@minutes)}</span>
-        <span class="text-sm text-base-content/70">{minutes_hint(@minutes)}</span>
+        <span class="text-sm text-base-content/80">{minutes_hint(@minutes)}</span>
       </div>
       <p
         :for={msg <- Enum.map(@form[:minutes_per_day].errors, &translate_error/1)}
@@ -128,7 +209,7 @@ defmodule SkillPathWeb.ProfileComponents do
       label="Days per week"
       options={Enum.to_list(1..7)}
     />
-    <div class="flex items-end pb-3 text-sm text-base-content/70" id="weekly-total">
+    <div class="flex items-end pb-3 text-sm text-base-content/80" id="weekly-total">
       ≈ {duration_text(@weekly)} a week
     </div>
     """
@@ -216,7 +297,7 @@ defmodule SkillPathWeb.ProfileComponents do
           </button>
         </div>
 
-        <div :if={@profile.skills == []} class="text-sm text-base-content/60">
+        <div :if={@profile.skills == []} class="text-sm text-base-content/75">
           No skills yet. Search above to add them; import from a CV, CSV or GitHub is coming next.
         </div>
 
@@ -377,7 +458,7 @@ defmodule SkillPathWeb.ProfileComponents do
             <span :for={t <- goal.targets} class="badge badge-sm badge-ghost">
               {@skill_names[t.skill_id]} · {Level.label(t.level)}
             </span>
-            <span :if={goal.targets == []} class="text-xs text-base-content/60">
+            <span :if={goal.targets == []} class="text-xs text-base-content/75">
               No target skills yet.
             </span>
           </div>
@@ -416,7 +497,7 @@ defmodule SkillPathWeb.ProfileComponents do
             </div>
           </details>
         </div>
-        <p :if={@full?} class="text-sm text-base-content/60">
+        <p :if={@full?} class="text-sm text-base-content/75">
           Three goals is the maximum. Delete one to add another.
         </p>
       </div>
@@ -439,13 +520,13 @@ defmodule SkillPathWeb.ProfileComponents do
         <h2 class="card-title text-base">
           <.icon name="hero-squares-plus" class="size-5" /> Combined goal
         </h2>
-        <p :if={length(@plan_goal.goals) > 1} class="text-sm text-base-content/70">
+        <p :if={length(@plan_goal.goals) > 1} class="text-sm text-base-content/80">
           {length(@plan_goal.goals)} goals merged into {length(@plan_goal.targets)} target skills; {@shared} serve more than one goal.
         </p>
         <ul class="space-y-1">
           <li :for={t <- @plan_goal.targets} class="flex items-center justify-between text-sm">
             <span>{@skill_names[t.skill_id]}
-            <span class="text-base-content/60">· {Level.label(t.level)}</span></span>
+            <span class="text-base-content/75">· {Level.label(t.level)}</span></span>
             <span class="flex gap-1">
               <span :for={goal_id <- t.serves} class="badge badge-xs badge-primary">{@labels[goal_id]}</span>
             </span>

@@ -8,6 +8,7 @@ defmodule SkillPath.Planning do
   alias SkillPath.Catalog.Tree
   alias SkillPath.Planning.Builder
   alias SkillPath.Planning.Builder.Plan
+  alias SkillPath.Planning.Feasibility
   alias SkillPath.Planning.Gaps
   alias SkillPath.Planning.LearningPath
   alias SkillPath.Planning.Recommender
@@ -61,13 +62,16 @@ defmodule SkillPath.Planning do
   """
   @spec preview_plans(Profile.t(), Gaps.Result.t(), Tree.t(), Date.t()) :: %{
           plans: [Plan.t()],
-          recommendation: Recommender.recommendation()
+          recommendation: Recommender.recommendation(),
+          feasibility: %{Builder.strategy() => Feasibility.t()}
         }
   def preview_plans(%Profile{} = profile, %Gaps.Result{gaps: gaps}, %Tree{} = tree, today \\ Date.utc_today()) do
-    plans = Builder.build_all(gaps, tree, schedule(profile, today), profile.preferences.weak_spots)
+    schedule = schedule(profile, today)
+    plans = Builder.build_all(gaps, tree, schedule, profile.preferences.weak_spots)
 
     %{
       plans: plans,
+      feasibility: Map.new(plans, &{&1.strategy, Feasibility.assess(&1, schedule, profile.deadline, today)}),
       recommendation:
         Recommender.recommend(plans, profile.preferences,
           deadline: profile.deadline,
@@ -113,6 +117,28 @@ defmodule SkillPath.Planning do
         {:error, changeset} -> Repo.rollback(changeset)
       end
     end)
+  end
+
+  @doc """
+  The active path's schedule at the profile's current daily minutes, so a
+  change of daily time reschedules the path without rebuilding it.
+  """
+  @spec path_schedule(LearningPath.t(), Profile.t(), Date.t()) :: %{
+          total_minutes: non_neg_integer(),
+          remaining_minutes: non_neg_integer(),
+          remaining_sessions: non_neg_integer(),
+          finish_date: Date.t()
+        }
+  def path_schedule(%LearningPath{steps: steps}, %Profile{} = profile, today \\ Date.utc_today()) do
+    remaining = steps |> Enum.filter(&(&1.status == :todo)) |> Enum.map(& &1.minutes) |> Enum.sum()
+    sessions = ceil(remaining / profile.minutes_per_day)
+
+    %{
+      total_minutes: steps |> Enum.map(& &1.minutes) |> Enum.sum(),
+      remaining_minutes: remaining,
+      remaining_sessions: sessions,
+      finish_date: Date.add(today, ceil(sessions * 7 / profile.days_per_week))
+    }
   end
 
   defp schedule(profile, today),

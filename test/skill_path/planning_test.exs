@@ -67,5 +67,18 @@ defmodule SkillPath.PlanningTest do
       assert Planning.active_path(profile).id == second.id
       assert SkillPath.Repo.get!(SkillPath.Planning.LearningPath, first.id).status == :archived
     end
+
+    test "the active path reschedules at the profile's current daily minutes", %{profile: profile} do
+      tree = Catalog.tree()
+      %{plans: [fastest | _]} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree)
+      {:ok, path} = Planning.start_path(profile, fastest)
+
+      slow = Planning.path_schedule(path, %{profile | minutes_per_day: 20}, ~D[2026-12-07])
+      fast = Planning.path_schedule(path, %{profile | minutes_per_day: 60}, ~D[2026-12-07])
+
+      assert slow.remaining_minutes == fastest.total_minutes
+      assert fast.remaining_sessions < slow.remaining_sessions
+      assert Date.before?(fast.finish_date, slow.finish_date)
+    end
   end
 end

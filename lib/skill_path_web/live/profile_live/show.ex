@@ -28,11 +28,43 @@ defmodule SkillPathWeb.ProfileLive.Show do
      |> assign(:new_level, :intermediate)
      |> assign(:editing_basics, false)
      |> assign(:selected_strategy, nil)
+     |> assign(:selected_gap_id, nil)
+     |> assign(:tab, "profile")
      |> assign(:goal_form, to_form(Goal.changeset(%Goal{}, %{kind: :role})))
      |> load_profile(id)}
   end
 
+  @tabs ~w(profile goals gaps path)
+
   @impl true
+  def handle_params(params, _uri, socket) do
+    tab = if params["tab"] in @tabs, do: params["tab"], else: "profile"
+    {:noreply, assign(socket, :tab, tab)}
+  end
+
+  @impl true
+  def handle_event("select_gap", %{"id" => skill_id}, socket) do
+    selected =
+      case Integer.parse(skill_id) do
+        {id, ""} when id != socket.assigns.selected_gap_id -> id
+        _same_or_invalid -> nil
+      end
+
+    {:noreply, socket |> assign(:selected_gap_id, selected) |> assign_gap_context()}
+  end
+
+  def handle_event("apply_minutes", %{"minutes" => minutes}, socket) do
+    with {minutes, ""} <- Integer.parse(minutes),
+         {:ok, _profile} <- Profiles.update_profile(socket.assigns.profile, %{minutes_per_day: minutes}) do
+      {:noreply,
+       socket
+       |> put_flash(:info, "Daily time set to #{minutes} min. Plans and finish dates updated.")
+       |> load_profile(socket.assigns.profile.id)}
+    else
+      _invalid -> {:noreply, put_flash(socket, :error, "That daily time is out of range (10 to 480 minutes).")}
+    end
+  end
+
   def handle_event("toggle_basics", _params, socket) do
     {:noreply, update(socket, :editing_basics, &(!&1))}
   end
@@ -216,6 +248,9 @@ defmodule SkillPathWeb.ProfileLive.Show do
     |> assign(:plan_goal, plan_goal)
     |> assign_gaps_and_plans(profile)
     |> assign(:excluded_skills, Enum.flat_map(profile.excluded_skill_ids, &List.wrap(socket.assigns.tree.skills[&1])))
+    |> assign(:labels, PlanGoal.labels(plan_goal))
+    |> assign_gap_context()
+    |> assign_stats()
     |> assign(:basics_form, to_form(Profiles.change_profile(profile)))
     |> assign(:preferences_form, to_form(Profiles.change_profile(profile)))
   end
@@ -223,12 +258,52 @@ defmodule SkillPathWeb.ProfileLive.Show do
   defp assign_gaps_and_plans(socket, profile) do
     gaps = Planning.gap_analysis(profile, socket.assigns.tree)
     preview = Planning.preview_plans(profile, gaps, socket.assigns.tree)
+    active_path = Planning.active_path(profile)
 
     socket
     |> assign(:gaps, gaps)
+    |> assign(:gap_groups, Planning.Gaps.grouped(gaps, socket.assigns.tree))
     |> assign(:preview, preview)
-    |> assign(:active_path, Planning.active_path(profile))
+    |> assign(:active_path, active_path)
+    |> assign(:path_schedule, active_path && Planning.path_schedule(active_path, profile))
+    |> assign(:step_positions, step_positions(active_path))
     |> update(:selected_strategy, &(&1 || preview.recommendation.strategy))
+  end
+
+  defp assign_gap_context(%{assigns: %{selected_gap_id: nil}} = socket), do: assign(socket, :gap_context, nil)
+
+  defp assign_gap_context(socket) do
+    %{gaps: gaps, tree: tree, selected_gap_id: skill_id} = socket.assigns
+    assign(socket, :gap_context, Planning.Gaps.context(gaps, tree, skill_id))
+  end
+
+  # Header numbers: skills, goals, gaps and when the learner finishes.
+  defp assign_stats(socket) do
+    %{profile: profile, gaps: gaps, preview: preview, path_schedule: schedule} = socket.assigns
+    recommended = Enum.find(preview.plans, &(&1.strategy == preview.recommendation.strategy))
+
+    finish =
+      cond do
+        schedule -> {:path, schedule.finish_date}
+        gaps.gaps != [] -> {:estimate, recommended.finish_date}
+        true -> nil
+      end
+
+    assign(socket, :stats, %{
+      skills: length(profile.skills),
+      goals: length(profile.goals),
+      gaps: length(gaps.gaps),
+      finish: finish
+    })
+  end
+
+  # Skill id to the positions of the active path's steps that teach it.
+  defp step_positions(nil), do: %{}
+
+  defp step_positions(path) do
+    for step <- path.steps, skill_id <- step.skill_ids, reduce: %{} do
+      acc -> Map.update(acc, skill_id, [step.position], &(&1 ++ [step.position]))
+    end
   end
 
   defp noreply(socket), do: {:noreply, socket}
@@ -252,10 +327,28 @@ defmodule SkillPathWeb.ProfileLive.Show do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash}>
-      <.profile_header profile={@profile} form={@basics_form} editing={@editing_basics} />
+      <.profile_header
+        profile={@profile}
+        form={@basics_form}
+        editing={@editing_basics}
+        stats={@stats}
+      />
 
-      <div class="grid gap-6 lg:grid-cols-5">
-        <div class="space-y-6 lg:col-span-3">
+      <nav class="tabs tabs-box w-fit" id="profile-tabs" aria-label="Profile sections">
+        <.link
+          :for={{tab, label, count} <- tabs(assigns)}
+          patch={~p"/profiles/#{@profile}?tab=#{tab}"}
+          id={"tab-#{tab}"}
+          aria-current={@tab == tab && "page"}
+          class={["tab gap-2", @tab == tab && "tab-active"]}
+        >
+          {label}
+          <span :if={count} class="badge badge-sm">{count}</span>
+        </.link>
+      </nav>
+
+      <div :if={@tab == "profile"} class="grid gap-6 lg:grid-cols-5" id="tab-panel-profile">
+        <div class="lg:col-span-3">
           <.skills_card
             profile={@profile}
             query={@skill_query}
@@ -263,45 +356,95 @@ defmodule SkillPathWeb.ProfileLive.Show do
             new_level={@new_level}
             exact_match?={@exact_match?}
           />
+        </div>
+        <div class="space-y-4 lg:col-span-2">
+          <.next_card
+            :if={@profile.goals == []}
+            title="Next: set your goals"
+            text="Pick up to three goals: a role, a project or a new stack."
+            tab="goals"
+            profile={@profile}
+          />
           <.preferences_card form={@preferences_form} />
         </div>
-        <div class="space-y-6 lg:col-span-2">
+      </div>
+
+      <div :if={@tab == "goals"} class="grid gap-6 lg:grid-cols-5" id="tab-panel-goals">
+        <div class="lg:col-span-3">
           <.goals_card
             profile={@profile}
             plan_goal={@plan_goal}
             skill_names={@skill_names}
             goal_form={@goal_form}
           />
+        </div>
+        <div class="space-y-4 lg:col-span-2">
           <.plan_goal_card plan_goal={@plan_goal} skill_names={@skill_names} />
+          <.next_card
+            :if={@gaps.gaps != []}
+            title="Next: see your gaps"
+            text={"#{length(@gaps.gaps)} skills to learn for this goal."}
+            tab="gaps"
+            profile={@profile}
+          />
         </div>
       </div>
 
-      <.gaps_card
-        result={@gaps}
-        labels={PlanGoal.labels(@plan_goal)}
-        excluded={@excluded_skills}
-        skill_names={Enum.map(@catalog, & &1.name)}
-        has_targets?={@plan_goal.targets != [] or @profile.extra_targets != []}
-      />
+      <div :if={@tab == "gaps"} id="tab-panel-gaps" class="space-y-4">
+        <.gaps_card
+          result={@gaps}
+          groups={@gap_groups}
+          labels={@labels}
+          excluded={@excluded_skills}
+          skill_names={Enum.map(@catalog, & &1.name)}
+          has_targets?={@plan_goal.targets != [] or @profile.extra_targets != []}
+          selected={@selected_gap_id}
+          context={@gap_context}
+          step_positions={@step_positions}
+        />
+        <.next_card
+          :if={@gaps.gaps != [] and is_nil(@active_path)}
+          title="Next: choose your path"
+          text="Three ways through these gaps, in your daily sessions."
+          tab="path"
+          profile={@profile}
+        />
+      </div>
 
-      <.active_path_card
-        :if={@active_path}
-        path={@active_path}
-        labels={PlanGoal.labels(@plan_goal)}
-        skill_names={@skill_names}
-      />
-
-      <.plans_card
-        :if={@gaps.gaps != []}
-        preview={@preview}
-        selected={@selected_strategy}
-        minutes_per_day={@profile.minutes_per_day}
-        deadline={@profile.deadline}
-        labels={PlanGoal.labels(@plan_goal)}
-        skill_names={@skill_names}
-        has_active?={@active_path != nil}
-      />
+      <div :if={@tab == "path"} id="tab-panel-path" class="space-y-6">
+        <p :if={@gaps.gaps == [] and is_nil(@active_path)} class="text-base-content/75">
+          No gaps to plan for yet. Add a goal first.
+        </p>
+        <.active_path_card
+          :if={@active_path}
+          path={@active_path}
+          schedule={@path_schedule}
+          minutes_per_day={@profile.minutes_per_day}
+          labels={@labels}
+          skill_names={@skill_names}
+        />
+        <.plans_card
+          :if={@gaps.gaps != []}
+          preview={@preview}
+          selected={@selected_strategy}
+          minutes_per_day={@profile.minutes_per_day}
+          deadline={@profile.deadline}
+          labels={@labels}
+          skill_names={@skill_names}
+          has_active?={@active_path != nil}
+          profile={@profile}
+        />
+      </div>
     </Layouts.app>
     """
+  end
+
+  defp tabs(assigns) do
+    [
+      {"profile", "Profile", length(assigns.profile.skills)},
+      {"goals", "Goals", length(assigns.profile.goals)},
+      {"gaps", "Gaps", length(assigns.gaps.gaps)},
+      {"path", "Path", nil}
+    ]
   end
 end
