@@ -47,3 +47,5 @@ npm-debug.log
 .DS_Store
 session-logs-raw/
 .playwright-mcp/
+.redact-terms
+agent-logs-draft/

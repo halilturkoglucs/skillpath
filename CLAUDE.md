@@ -40,7 +40,7 @@ Scoring: the five capabilities in the video, then **how idiomatic the code is fo
 
 ## Session logs
 
-- Export with `REDACT_TERMS="<first name>,<github login>" scripts/export_session_logs.sh`. It redacts and then fails if anything personal is left. Check the output before committing it.
+- Export with `python3 -I scripts/export_session_logs.py`. It keeps only user/assistant turns, removes pasted blocks (third-party chat text) and system reminders (personal config), redacts paths, emails, IDs, secrets and every term in the gitignored `.redact-terms` (whole words), then fails if anything is left. Never commit pasted Slack messages or personal skill listings.
 
 ## Submission artifacts to keep in mind
 
