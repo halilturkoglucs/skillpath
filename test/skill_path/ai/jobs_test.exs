@@ -1,5 +1,5 @@
 defmodule SkillPath.AI.JobsTest do
-  use SkillPath.DataCase, async: true
+  use SkillPath.DataCase, async: false
 
   alias SkillPath.AI.Job
   alias SkillPath.AI.Jobs.DraftProfile
@@ -27,7 +27,8 @@ defmodule SkillPath.AI.JobsTest do
       ]
     }
 
-    assert {:ok, [%{level: :advanced, skill_id: id}]} = GoalTargets.cast(answer, %{skills: skills})
+    assert {:ok, [%{level: :advanced, skill_id: id}], [warning]} = GoalTargets.cast(answer, %{skills: skills})
+    assert warning =~ "Totally Made Up"
     assert Catalog.match_name(skills, "Phoenix").id == id
     assert {:error, _} = GoalTargets.cast(%{"targets" => []}, %{skills: skills})
     assert [_ | _] = GoalTargets.fallback(%{text: "Ship a Phoenix LiveView app on PostgreSQL", skills: skills})
@@ -41,7 +42,7 @@ defmodule SkillPath.AI.JobsTest do
       "tasks" => [%{"title" => "Read", "minutes" => 9_999}, %{"title" => "Build", "minutes" => -3}]
     }
 
-    assert {:ok, %{tasks: [%{minutes: 240}, %{minutes: 5}]}} = StepCoach.cast(good, %{})
+    assert {:ok, %{tasks: [%{minutes: 240}, %{minutes: 5}]}, []} = StepCoach.cast(good, %{})
     assert {:error, _} = StepCoach.cast(%{good | "tasks" => [%{"title" => "One"}]}, %{})
 
     input = %{
@@ -89,11 +90,36 @@ defmodule SkillPath.AI.JobsTest do
       "years" => "lots"
     }
 
-    assert {:ok, draft} = DraftProfile.cast(answer, %{skills: skills})
+    input = %{skills: skills, about: "I know Python.", cv: "", answers: []}
+    assert {:ok, draft, _warnings} = DraftProfile.cast(answer, input)
     assert draft.home_stacks == ["Python"]
     assert %{template: nil, title: "Learn Elixir", targets: [%{level: :advanced}]} = draft.goal
     assert draft.depth == 100
     assert draft.weak_spots == ["testing"]
     assert draft.years == nil
+  end
+
+  test "draft profile: a partial answer keeps its parts, fills the rest from rules and says so", %{skills: skills} do
+    answer = %{
+      "skills" => [%{"skill" => "Haskell-ish DSL", "level" => "advanced"}, %{"skill" => "Python", "level" => "advanced"}],
+      "home_stacks" => [],
+      "goal" => nil,
+      "depth" => 50,
+      "hands_on" => 50,
+      "weak_spots" => []
+    }
+
+    input = %{
+      skills: skills,
+      about: "Python dev for 4 years, I want to become an Elixir backend developer.",
+      cv: "",
+      answers: []
+    }
+
+    assert {:ok, draft, warnings} = DraftProfile.cast(answer, input)
+    assert draft.goal.template == "elixir_backend"
+    assert "Haskell-ish DSL" in draft.unmatched
+    assert draft.years == 4
+    assert Enum.any?(warnings, &(&1 =~ "goal came from word matching"))
   end
 end

@@ -114,11 +114,11 @@ defmodule SkillPath.AI.Jobs.DraftProfile do
   @impl true
   def cast(answer, input) do
     skills = cast_skills(input.skills, answer["skills"], true)
+    stated = answer["unmatched"] |> Cast.list() |> Enum.map(&Cast.text(&1, 60)) |> Enum.reject(&is_nil/1)
 
     draft = %{
       skills: skills,
-      unmatched:
-        answer["unmatched"] |> Cast.list() |> Enum.map(&Cast.text(&1, 60)) |> Enum.reject(&is_nil/1) |> Enum.take(10),
+      unmatched: (stated ++ unknown_names(input.skills, answer["skills"])) |> Enum.uniq() |> Enum.take(10),
       home_stacks: cast_stacks(answer["home_stacks"]),
       years: Cast.int(answer["years"], 0, 50),
       minutes_per_day: Cast.int(answer["minutes_per_day"], 5, 240),
@@ -129,7 +129,36 @@ defmodule SkillPath.AI.Jobs.DraftProfile do
       notes: Cast.text(answer["notes"], 600)
     }
 
-    if skills == [] and is_nil(draft.goal), do: {:error, "no skills and no goal"}, else: {:ok, draft}
+    if skills == [] and is_nil(draft.goal), do: {:error, "no skills and no goal"}, else: fill_gaps(draft, input)
+  end
+
+  # Partial answers: whatever the model left out comes from the rules, and
+  # the learner is told which parts.
+  defp fill_gaps(draft, input) do
+    rules = fallback(input)
+
+    {draft, warnings} =
+      {draft, []}
+      |> fill(:skills, [], rules, "Skills came from word matching; the AI found none.")
+      |> fill(:goal, nil, rules, "The goal came from word matching; the AI suggested none.")
+      |> fill(:home_stacks, [], rules, "Home stacks came from word matching.")
+      |> fill(:years, nil, rules, nil)
+      |> fill(:minutes_per_day, nil, rules, nil)
+
+    {:ok, draft, Enum.reverse(warnings)}
+  end
+
+  defp fill({draft, warnings}, key, empty, rules, message) do
+    if Map.fetch!(draft, key) == empty and Map.fetch!(rules, key) != empty,
+      do: {Map.put(draft, key, Map.fetch!(rules, key)), if(message, do: [message | warnings], else: warnings)},
+      else: {draft, warnings}
+  end
+
+  defp unknown_names(catalog, entries) do
+    for %{} = entry <- Cast.list(entries),
+        name = Cast.text(entry["skill"], 60),
+        is_nil(Cast.skill(catalog, name)),
+        do: name
   end
 
   defp cast_skills(catalog, entries, evidence?) do

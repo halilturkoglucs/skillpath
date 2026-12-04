@@ -312,6 +312,20 @@ defmodule SkillPathWeb.ProfileLiveTest do
       refute has_element?(view, "#goal-completed-#{goal.id}")
     end
 
+    test "step coach: a study plan for the step, rule-based when no AI answers", %{view: view} do
+      add_goal(view, "elixir_backend")
+      open_tab(view, "path")
+      view |> element("#start-path") |> render_click()
+
+      view |> element("#coach-step") |> render_click()
+      render_async(view)
+      assert has_element?(view, "#study-plan-body li")
+      assert has_element?(view, "#coach-status", "Rule-based")
+      assert has_element?(view, "#coach-status-fallback", "This is the rule-based version")
+      assert has_element?(view, "#coach-status-retry")
+      assert has_element?(view, "#coach-step-again")
+    end
+
     test "today card shows above the other tabs once a path runs", %{view: view} do
       add_goal(view, "elixir_backend")
       refute has_element?(view, "#today")

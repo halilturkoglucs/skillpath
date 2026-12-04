@@ -9,6 +9,7 @@ defmodule SkillPathWeb.SharedComponents do
   import SkillPathWeb.CoreComponents, only: [icon: 1]
 
   alias Phoenix.LiveView.JS
+  alias SkillPath.AI.Explain
 
   @doc """
   A goal chip: the goal's name, shortened if long, with the full title on
@@ -287,5 +288,158 @@ defmodule SkillPathWeb.SharedComponents do
     [min, max, value | Enum.filter(grid, &(&1 > min and &1 < max))]
     |> Enum.uniq()
     |> Enum.sort()
+  end
+
+  @doc """
+  What an AI job is doing: while it runs, a spinner, the seconds so far and
+  every attempt (with failures and the wait before each retry); when it is
+  done, who answered, or that the rule-based version did.
+  """
+  attr :id, :string, required: true
+  attr :status, :map, default: nil, doc: "an entry of `@ai`, see `SkillPathWeb.AIAsync`"
+  attr :label, :string, required: true, doc: "what is being made, for example \"your study plan\""
+  attr :retry, :string, default: nil, doc: "event that runs the job again, shown when the AI did not answer"
+  attr :retry_value, :string, default: nil
+
+  def ai_status(%{status: nil} = assigns), do: ~H""
+
+  def ai_status(%{status: %{state: :running}} = assigns) do
+    ~H"""
+    <div
+      id={@id}
+      class="rounded-box border border-primary/40 bg-primary/5 p-3 text-sm"
+      role="status"
+      aria-live="polite"
+    >
+      <div class="flex items-center gap-2">
+        <span class="loading loading-spinner loading-sm text-primary" aria-hidden="true"></span>
+        <span class="font-medium">Writing {@label}…</span>
+        <span
+          id={"#{@id}-elapsed"}
+          phx-hook=".Elapsed"
+          phx-update="ignore"
+          data-started={@status.started_at}
+          class="ms-auto tabular-nums text-xs text-base-content/80"
+        ></span>
+      </div>
+      <ol class="mt-2 space-y-0.5 text-xs text-base-content/80">
+        <li :for={line <- event_lines(@status.events)} class="flex gap-1">
+          <.icon name={line.icon} class={["size-4 shrink-0", line.class]} />
+          <span>{line.text}</span>
+        </li>
+      </ol>
+    </div>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".Elapsed">
+      export default {
+        mounted() {
+          const tick = () => {
+            const seconds = Math.floor((Date.now() - parseInt(this.el.dataset.started, 10)) / 1000)
+            this.el.textContent = `${seconds} s`
+          }
+          tick()
+          this.interval = setInterval(tick, 1000)
+        },
+        destroyed() { clearInterval(this.interval) }
+      }
+    </script>
+    """
+  end
+
+  def ai_status(assigns) do
+    assigns = assign(assigns, :explain, Explain.error(assigns.status[:last_error]))
+
+    ~H"""
+    <div
+      :if={@status.source == :rules}
+      class="alert alert-warning alert-soft items-start text-sm"
+      role="status"
+      id={"#{@id}-fallback"}
+    >
+      <.icon name="hero-exclamation-triangle" class="size-5" />
+      <div class="flex-1">
+        <p class="font-medium">
+          {@explain.text} This is the rule-based version, so you can carry on.
+        </p>
+        <p :if={@explain.action} class="text-base-content/90">Next: {@explain.action}</p>
+      </div>
+      <button
+        :if={@retry}
+        type="button"
+        class="btn btn-sm"
+        phx-click={@retry}
+        phx-value-id={@retry_value}
+        id={"#{@id}-retry"}
+      >
+        <.icon name="hero-arrow-path" class="size-4" /> Try AI again
+      </button>
+    </div>
+    <div
+      :if={@status.source == :ai and @status[:warnings] not in [nil, []]}
+      class="alert alert-info alert-soft items-start text-sm"
+      role="status"
+      id={"#{@id}-partial"}
+    >
+      <.icon name="hero-information-circle" class="size-5" />
+      <div>
+        <p class="font-medium">The AI's answer was partly usable. Please check these parts:</p>
+        <ul class="list-disc pl-5">
+          <li :for={warning <- @status.warnings}>{warning}</li>
+        </ul>
+      </div>
+    </div>
+    <details id={@id} class="text-xs text-base-content/80">
+      <summary class="flex cursor-pointer list-none flex-wrap items-center gap-2">
+        <span
+          :if={@status.source == :ai}
+          class="badge badge-sm border-primary/60 bg-primary/15 text-base-content"
+        >
+          <.icon name="hero-sparkles-mini" class="size-3" /> Written by AI · {@status.provider}
+        </span>
+        <span :if={@status.source == :rules} class="badge badge-sm badge-ghost">
+          <.icon name="hero-cog-6-tooth-mini" class="size-3" /> Rule-based
+        </span>
+        <span :if={@status.events != []} class="link">How it was made</span>
+      </summary>
+      <ol class="mt-2 space-y-0.5">
+        <li :for={line <- event_lines(@status.events)} class="flex gap-1">
+          <.icon name={line.icon} class={["size-4 shrink-0", line.class]} />
+          <span>{line.text}</span>
+        </li>
+      </ol>
+    </details>
+    """
+  end
+
+  defp friendly(error), do: Explain.error(error).text
+
+  defp event_lines(events) do
+    Enum.flat_map(events, fn
+      {:attempt, %{provider: p, attempt: 1}} ->
+        [%{icon: "hero-arrow-right-circle", class: "text-primary", text: "Asking #{p}"}]
+
+      {:attempt, %{provider: p, attempt: n}} ->
+        [%{icon: "hero-arrow-path", class: "text-primary", text: "Asking #{p} again (attempt #{n})"}]
+
+      {:failure, %{provider: p, error: e, retry_in: nil}} ->
+        [%{icon: "hero-x-circle", class: "text-error", text: "#{p}: #{friendly(e)} Trying the next option."}]
+
+      {:failure, %{provider: p, error: e, retry_in: ms}} ->
+        [
+          %{
+            icon: "hero-x-circle",
+            class: "text-error",
+            text: "#{p}: #{friendly(e)} Retrying in #{Float.round(ms / 1000, 1)} s."
+          }
+        ]
+
+      {:success, %{provider: p}} ->
+        [%{icon: "hero-check-circle", class: "text-success", text: "#{p} answered."}]
+
+      {:fallback, text} ->
+        [%{icon: "hero-cog-6-tooth", class: "text-warning", text: text}]
+
+      _other ->
+        []
+    end)
   end
 end

@@ -43,7 +43,7 @@ defmodule SkillPath.AI.Jobs.StepCoach do
 
     Give 3 to 5 tasks in order, each fitting in one or two sessions, a summary of one sentence,
     one question the learner should be able to answer when the step is done, and one tip that
-    compares it with their home stack.
+    compares it with their home stack. Keep each task under 300 characters and the tip under 400.
     """
   end
 
@@ -70,22 +70,35 @@ defmodule SkillPath.AI.Jobs.StepCoach do
 
   @impl true
   def cast(answer, _input) do
+    raw = Cast.list(answer["tasks"])
+
     tasks =
-      for task <- Cast.list(answer["tasks"]),
+      for task <- raw,
           is_map(task),
-          title = Cast.text(task["title"], 240),
+          title = Cast.text(task["title"], 400),
           minutes = Cast.int(task["minutes"], 5, 240),
           do: %{title: title, minutes: minutes}
 
-    summary = Cast.text(answer["summary"], 400)
-    check = Cast.text(answer["check"], 300)
+    summary = Cast.text(answer["summary"], 600)
+    check = Cast.text(answer["check"], 500)
 
     cond do
-      length(tasks) < 2 -> {:error, "fewer than 2 tasks"}
-      is_nil(summary) or is_nil(check) -> {:error, "summary or check missing"}
-      true -> {:ok, %{summary: summary, tasks: Enum.take(tasks, 6), check: check, tip: Cast.text(answer["tip"], 300)}}
+      length(tasks) < 2 ->
+        {:error, "fewer than 2 tasks"}
+
+      is_nil(summary) or is_nil(check) ->
+        {:error, "summary or check missing"}
+
+      true ->
+        {:ok, %{summary: summary, tasks: Enum.take(tasks, 6), check: check, tip: Cast.text(answer["tip"], 600)},
+         warnings(raw, tasks)}
     end
   end
+
+  defp warnings(raw, tasks) when length(raw) > length(tasks),
+    do: ["#{length(raw) - length(tasks)} task(s) in the answer were incomplete and left out."]
+
+  defp warnings(_raw, _tasks), do: []
 
   @impl true
   def fallback(input) do

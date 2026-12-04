@@ -5,10 +5,12 @@ defmodule SkillPathWeb.ProfileLive.Show do
   """
   use SkillPathWeb, :live_view
 
+  import SkillPathWeb.AIAsync
   import SkillPathWeb.GapComponents
   import SkillPathWeb.PathComponents
   import SkillPathWeb.ProfileComponents
 
+  alias SkillPath.AI.Jobs.StepCoach
   alias SkillPath.Catalog
   alias SkillPath.Catalog.Tree
   alias SkillPath.Planning
@@ -44,6 +46,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
      |> assign(:pane_step_id, nil)
      |> assign(:step_form, nil)
      |> assign(:editing_session_id, nil)
+     |> init_ai()
      |> assign(:goal_form, to_form(Goal.changeset(%Goal{}, %{kind: :role})))
      |> load_profile(id)}
   end
@@ -57,6 +60,25 @@ defmodule SkillPathWeb.ProfileLive.Show do
   end
 
   @impl true
+  ## Selection for bulk actions
+  def handle_info({:ai_event, key, event}, socket), do: {:noreply, put_ai_event(socket, key, event)}
+
+  @impl true
+  def handle_async({:ai, {:coach, step_id} = key}, result, socket) do
+    {plan, source, socket} = finish_ai(socket, key, result)
+    provider = socket.assigns.ai[key].provider
+
+    case socket.assigns.active_path &&
+           Planning.save_study_plan(socket.assigns.active_path, step_id, plan, source, provider) do
+      {:ok, _step} -> {:noreply, load_profile(socket, socket.assigns.profile.id)}
+      _gone -> {:noreply, socket}
+    end
+  end
+
+  @impl true
+
+  ## Confirmation: every delete asks first
+
   def handle_event("select_gap", %{"id" => skill_id}, socket) do
     selected =
       case Integer.parse(skill_id) do
@@ -67,13 +89,13 @@ defmodule SkillPathWeb.ProfileLive.Show do
     {:noreply, socket |> assign(:selected_gap_id, selected) |> assign_gap_context()}
   end
 
-  ## Selection for bulk actions
-
   def handle_event("toggle_select", %{"list" => list, "id" => id}, socket) when list in @lists do
     case Integer.parse(id) do
       {id, ""} -> {:noreply, update(socket, :checked, &Map.update!(&1, list, fn set -> toggle(set, id) end))}
       _invalid -> {:noreply, socket}
     end
+
+    ## Goal editing
   end
 
   def handle_event("select_all", %{"list" => list}, socket) when list in @lists do
@@ -83,8 +105,6 @@ defmodule SkillPathWeb.ProfileLive.Show do
   def handle_event("clear_selection", %{"list" => list}, socket) when list in @lists do
     {:noreply, update(socket, :checked, &Map.put(&1, list, MapSet.new()))}
   end
-
-  ## Confirmation: every delete asks first
 
   def handle_event("ask_confirm", %{"action" => action} = params, socket) do
     {:noreply, assign(socket, :confirm, confirm_request(action, params, socket))}
@@ -99,8 +119,6 @@ defmodule SkillPathWeb.ProfileLive.Show do
     |> run_confirmed(assign(socket, :confirm, nil), params)
     |> noreply()
   end
-
-  ## Goal editing
 
   def handle_event("edit_goal", %{"id" => goal_id}, socket) do
     case find_goal(socket, goal_id) do
@@ -128,11 +146,15 @@ defmodule SkillPathWeb.ProfileLive.Show do
           {:noreply, assign(socket, :goal_edit_form, to_form(changeset, id: "goal-edit"))}
       end
     end
+
+    ## Progress
   end
 
   def handle_event("set_goal_target", %{"skill_id" => skill_id, "level" => level}, socket) do
     put_goal_target(socket, skill_id, parse_level(level))
   end
+
+  ## Step pane: select, edit, notes
 
   def handle_event("add_goal_target", %{"skill_id" => skill_id, "level" => level}, socket) do
     put_goal_target(socket, skill_id, parse_level(level))
@@ -160,13 +182,26 @@ defmodule SkillPathWeb.ProfileLive.Show do
      |> assign(:custom_suggestions, Profiles.suggest_targets(goal_text(params)))}
   end
 
-  ## Progress
-
   def handle_event("open_log", %{"id" => id}, socket) do
     {:noreply, assign(socket, :logging_step_id, step_id(socket, id))}
   end
 
-  ## Step pane: select, edit, notes
+  def handle_event("coach_step", _params, %{assigns: %{pane: %{step: %{} = step}}} = socket) do
+    %{profile: profile, skill_names: names, pane: pane} = socket.assigns
+
+    input = %{
+      title: step.title,
+      skill_names: Enum.map(step.skill_ids, &names[&1]),
+      from_level: step.from_level,
+      to_level: step.to_level,
+      minutes: step.minutes,
+      minutes_per_day: profile.minutes_per_day,
+      home_stacks: profile.home_stacks,
+      notes: pane.sessions |> Enum.map(& &1.note) |> Enum.reject(&(&1 in [nil, ""]))
+    }
+
+    {:noreply, start_ai(socket, {:coach, step.id}, StepCoach, input, profile_id: profile.id)}
+  end
 
   def handle_event("select_step", %{"id" => id}, socket) do
     {:noreply,
@@ -1225,6 +1260,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
           progress={@progress}
           changes={@changes}
           pane={@pane}
+          ai={@ai}
           logging={@logging_step_id}
           session={@session}
           week={@week}

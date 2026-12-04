@@ -272,6 +272,7 @@ defmodule SkillPathWeb.ProfileComponents do
 
   defp source_label(:manual), do: "Added by you"
   defp source_label(:path), do: "From your path"
+  defp source_label(:onboarding), do: "From setup"
   defp source_label(source), do: source |> to_string() |> String.capitalize()
 
   @doc "A profile's learning time, for example \"20 min/day · 5 days/week\"."

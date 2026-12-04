@@ -22,6 +22,8 @@ defmodule SkillPath.Planning.PathStep do
     field :completed_on, :date
     field :actual_minutes, :integer
     field :logged_minutes, :integer, default: 0
+    # A study plan from the step coach (AI or rule-based), with string keys.
+    field :study_plan, :map
 
     belongs_to :learning_path, LearningPath
 

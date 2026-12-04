@@ -27,12 +27,12 @@ Updated with every feature commit. Full plan: [`docs/plan.md`](docs/plan.md).
 |---|---|
 | Skill catalog (kit graph + Elixir/Rust custom skills, aliases, search, tree traversal) | Done |
 | 1. Skill profile: profiles, several home stacks, daily minutes and days per week, skills with levels (search by name or alias, add custom skills) | Done (manual entry) |
-| 1. Onboarding imports (CSV, CV, GitHub, review screen) | Not started |
+| 1. Onboarding: three-step setup (about you, AI follow-up questions, AI profile draft from your words or a pasted CV/LinkedIn/Proxify export), review checklist before saving | Done (AI with rule-based fallback); CSV and GitHub imports not started |
 | Preferences ("what matters to you") and up to 3 goals merged into one combined goal; goals editable with their target skills, targets pre-filled from the goal's own words | Done (rule-based; AI reading of free text not started) |
 | 2. Gap analysis: grouped by area with prerequisites first, dependency panel per skill; missing and below-level skills, implied parent levels, home-stack credit, foundational prerequisites, transfer from sibling skills; remove, restore or add skills | Done (rule-based) |
 | 3. Learning path: three strategies (fastest, foundations first, learn by building), one recommended with a reason, time per step in daily sessions, finish date, realism check with a suggested daily time, start or switch a path (rescheduled when daily time changes) | Done (rule-based) |
 | 4. Progress check: a Today card on every tab; a step pane with its session history, notes, early stops, time done and sessions left at your pace; edit or delete steps (deleted steps stay out of re-plans); "Mark done" confirms with the time taken; goals can be marked complete (with a warning about unfinished steps) and reopened; a Today panel with study sessions (timer, stop and log, or log time by hand), step states (not started, in progress, done, already known), pause and resume the path; mark steps done (with time taken) or already known, which raises skill levels; what's next; progress bar; pace from logged time; drift vs schedule since the start date; re-plan with a diff (added / no longer needed) that keeps finished steps, with a revision history | Done (rule-based) |
-| 5. Agent feature (retries, routing, fallback) | Not started |
+| 5. Agent feature: one runner for every AI job, Claude CLI and local Ollama, retries with backoff and jitter, routing by complexity, rule-based fallback, live attempt timeline, plain-language errors with next steps, partial answers kept and flagged; jobs: profile draft, follow-up questions, step study plans | In progress |
 | Security hardening around the LLM | Planned, see plan |
 
 ### Extensions (tie-breakers)

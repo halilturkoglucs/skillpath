@@ -66,7 +66,7 @@ defmodule SkillPath.AI.Jobs.FollowUp do
             choices: q["choices"] |> Cast.list() |> Enum.map(&Cast.text(&1, 60)) |> Enum.reject(&is_nil/1) |> Enum.take(4)
           }
 
-    if length(questions) in 1..4, do: {:ok, Enum.take(questions, 3)}, else: {:error, "expected 1 to 3 questions"}
+    if questions == [], do: {:error, "no usable questions"}, else: {:ok, Enum.take(questions, 3)}
   end
 
   @impl true

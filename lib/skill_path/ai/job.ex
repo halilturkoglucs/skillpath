@@ -1,7 +1,9 @@
 defmodule SkillPath.AI.Job do
   @moduledoc """
   One thing the AI does for the learner. A job builds the prompt, gives the
-  JSON schema for the answer, checks and converts the answer, and has a
+  JSON schema for the answer, checks and converts the answer (keeping the
+  usable part of a partly wrong answer, with warnings that say what was
+  dropped or filled in), and has a
   rule-based `fallback/1` with the same result shape, so the page never
   waits on the LLM to work.
 
@@ -14,7 +16,8 @@ defmodule SkillPath.AI.Job do
   @callback system_prompt() :: String.t()
   @callback prompt(input :: map()) :: String.t()
   @callback schema() :: map()
-  @callback cast(answer :: map(), input :: map()) :: {:ok, term()} | {:error, String.t()}
+  @callback cast(answer :: map(), input :: map()) ::
+              {:ok, term()} | {:ok, term(), [String.t()]} | {:error, String.t()}
   @callback fallback(input :: map()) :: term()
 
   @data_rule """

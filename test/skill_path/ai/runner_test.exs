@@ -1,5 +1,5 @@
 defmodule SkillPath.AI.RunnerTest do
-  use SkillPath.DataCase, async: true
+  use SkillPath.DataCase, async: false
 
   alias SkillPath.AI
   alias SkillPath.AI.Backoff

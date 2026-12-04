@@ -152,6 +152,7 @@ defmodule SkillPathWeb.PathComponents do
   attr :labels, :map, required: true
   attr :logging, :integer, default: nil, doc: "id of the step whose log-time form is open"
   attr :pane, :map, required: true, doc: "the selected step, its sessions and edit state"
+  attr :ai, :map, default: %{}, doc: "running and finished AI jobs, see `SkillPathWeb.AIAsync`"
 
   def active_path_card(assigns) do
     assigns = assign(assigns, :status, path_status(assigns.path, assigns.progress, assigns.week, assigns.session))
@@ -266,6 +267,7 @@ defmodule SkillPathWeb.PathComponents do
               can_start?={is_nil(@session) and @status != :paused}
               running?={@session != nil and @session.path_step_id == @pane.step.id}
               logging={@logging}
+              coach={@ai[{:coach, @pane.step.id}]}
             />
           </div>
         </div>
@@ -633,6 +635,7 @@ defmodule SkillPathWeb.PathComponents do
   attr :can_start?, :boolean, required: true
   attr :running?, :boolean, required: true
   attr :logging, :integer, default: nil
+  attr :coach, :map, default: nil, doc: "the step coach job for this step, if one ran"
 
   defp step_pane(assigns) do
     assigns =
@@ -765,6 +768,8 @@ defmodule SkillPathWeb.PathComponents do
         </div>
       <% end %>
 
+      <.study_plan step={@pane.step} coach={@coach} />
+
       <h4 class="mt-4 font-semibold">Sessions ({length(@pane.sessions)})</h4>
       <p :if={@pane.sessions == []} class="text-sm text-base-content/75">
         No time logged on this step yet.
@@ -842,6 +847,76 @@ defmodule SkillPathWeb.PathComponents do
         </li>
       </ul>
     </aside>
+    """
+  end
+
+  attr :step, :map, required: true
+  attr :coach, :map, default: nil
+
+  defp study_plan(assigns) do
+    assigns = assign(assigns, :busy?, match?(%{state: :running}, assigns.coach))
+
+    ~H"""
+    <section
+      class="mt-4 border-t border-base-300 pt-3"
+      id="study-plan"
+      aria-labelledby="study-plan-title"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <h4 class="font-semibold" id="study-plan-title">
+          <.icon name="hero-light-bulb" class="size-4" /> Study plan
+        </h4>
+        <button
+          :if={@step.study_plan && not @busy?}
+          type="button"
+          class="btn btn-xs btn-ghost"
+          phx-click="coach_step"
+          id="coach-step-again"
+        >
+          <.icon name="hero-arrow-path" class="size-3" /> New plan
+        </button>
+      </div>
+
+      <div class="mt-2 space-y-2">
+        <.ai_status id="coach-status" status={@coach} label="your study plan" retry="coach_step" />
+      </div>
+
+      <%= cond do %>
+        <% @busy? -> %>
+        <% plan = @step.study_plan -> %>
+          <div class="mt-2 space-y-2 text-sm" id="study-plan-body">
+            <p>{plan["summary"]}</p>
+            <ol class="list-decimal space-y-1 pl-5">
+              <li :for={task <- plan["tasks"]}>
+                {task["title"]}
+                <span class="text-base-content/75">· {duration_text(task["minutes"])}</span>
+              </li>
+            </ol>
+            <p><span class="font-medium">Check yourself:</span> {plan["check"]}</p>
+            <p :if={plan["tip"]} class="text-base-content/90">
+              <span class="font-medium">Tip:</span> {plan["tip"]}
+            </p>
+            <p :if={is_nil(@coach)} class="text-xs text-base-content/75">
+              {if plan["source"] == "ai",
+                do: "Written by AI · #{plan["provider"]}",
+                else: "Rule-based plan"}
+            </p>
+          </div>
+        <% true -> %>
+          <p class="mt-1 text-sm text-base-content/80">
+            Get concrete tasks for this step, sized to your sessions, with a tip that builds on what you know.
+          </p>
+          <button
+            type="button"
+            class="btn btn-sm btn-primary mt-2"
+            phx-click="coach_step"
+            id="coach-step"
+            phx-disable-with="Starting…"
+          >
+            <.icon name="hero-sparkles" class="size-4" /> Plan this step
+          </button>
+      <% end %>
+    </section>
     """
   end
 

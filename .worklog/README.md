@@ -180,7 +180,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 - **When:** day 1 · **Area:** agent feature, onboarding
 - **Context:** the AI should improve the experience wherever it can, show progress on longer calls, and never block a capability.
 - **Choice:** one runner for every AI job (the D8 chain, D9 lock-down) that streams each attempt to the LiveView and logs the run. Jobs: draft a new profile from the learner's own words or a pasted CV, ask follow-up questions, suggest goal targets, coach each step with a study plan. Each job has a rule-based fallback with the same output shape. New profiles start in a three-step onboarding (about you, questions, review) and keep a getting-started checklist.
-- **Why:** one tested failure path instead of one per feature; onboarding becomes a review of a draft rather than a long form. Trade-off: AI output is limited to what the catalog can hold.
+- **Why:** one tested failure path instead of one per feature; onboarding becomes a review of a draft rather than a long form. Trade-off: AI output is limited to what the catalog can hold. Changed from D8: simple jobs start on Claude Haiku, not Ollama, after measuring a step plan at about 39 s on local gpt-oss:20b against about 3 s on Haiku; Ollama stays as the offline backup.
 - **Agent's role:** I asked for AI wherever it improves the UX, loading and progress signals, and a phone-app style onboarding; the agent chose the jobs, the shared runner and the shape of the wizard.
 - **Commits:** see `git log --grep="Decision: D16"`
 

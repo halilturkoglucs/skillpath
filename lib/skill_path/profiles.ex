@@ -94,6 +94,74 @@ defmodule SkillPath.Profiles do
   @spec max_goals() :: pos_integer()
   def max_goals, do: @max_goals
 
+  @doc """
+  Saves what the learner kept from the onboarding draft, all or nothing:
+  basics and preferences, skills (source `:onboarding`), skills missing from
+  the catalog as custom skills, and at most one goal (a template key, or a
+  title with targets).
+  """
+  @spec apply_onboarding(Profile.t(), map()) :: {:ok, Profile.t()} | {:error, term()}
+  def apply_onboarding(%Profile{} = profile, choices) do
+    Repo.transaction(fn ->
+      with {:ok, profile} <- update_profile(profile, choices.basics),
+           :ok <- put_onboarding_skills(profile, choices.skills),
+           :ok <- put_custom_skills(profile, choices.custom),
+           :ok <- put_onboarding_goal(profile, choices.goal) do
+        get_profile!(profile.id)
+      else
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end)
+  end
+
+  defp put_onboarding_skills(profile, skills) do
+    Enum.reduce_while(skills, :ok, fn skill, :ok ->
+      case put_skill(profile, Map.put(skill, :source, :onboarding)) do
+        {:ok, _} -> {:cont, :ok}
+        {:error, changeset} -> {:halt, {:error, changeset}}
+      end
+    end)
+  end
+
+  defp put_custom_skills(profile, names) do
+    catalog = Catalog.list_skills()
+
+    Enum.reduce_while(names, :ok, fn name, :ok ->
+      with nil <- Catalog.match_name(catalog, name),
+           {:ok, skill} <- Catalog.create_custom_skill(%{name: name}),
+           {:ok, _} <- put_skill(profile, %{skill_id: skill.id, level: :intermediate, source: :onboarding}) do
+        {:cont, :ok}
+      else
+        %{id: id} -> put_known(profile, id)
+        {:error, changeset} -> {:halt, {:error, changeset}}
+      end
+    end)
+  end
+
+  defp put_known(profile, skill_id) do
+    case put_skill(profile, %{skill_id: skill_id, level: :intermediate, source: :onboarding}) do
+      {:ok, _} -> {:cont, :ok}
+      {:error, changeset} -> {:halt, {:error, changeset}}
+    end
+  end
+
+  defp put_onboarding_goal(_profile, nil), do: :ok
+
+  defp put_onboarding_goal(profile, %{template: key}) when is_binary(key) do
+    with {:ok, _goal} <- create_goal_from_template(profile, key), do: :ok
+  end
+
+  defp put_onboarding_goal(profile, goal) do
+    attrs = %{
+      kind: :role,
+      title: goal.title,
+      description: goal.description,
+      targets: Enum.map(goal.targets, &%{skill_id: &1.skill_id, level: &1.level})
+    }
+
+    with {:ok, _goal} <- create_goal(profile, attrs), do: :ok
+  end
+
   @doc "Adds a goal, refusing a fourth one."
   @spec create_goal(Profile.t(), map()) :: {:ok, Goal.t()} | {:error, Ecto.Changeset.t()}
   def create_goal(%Profile{id: profile_id}, attrs) do

@@ -57,17 +57,25 @@ defmodule SkillPath.AI.Jobs.GoalTargets do
 
   @impl true
   def cast(answer, input) do
+    entries = answer["targets"] |> Cast.list() |> Enum.filter(&is_map/1)
+    {found, missing} = Enum.split_with(entries, &(target_for(input.skills, &1) != []))
+
     targets =
-      answer["targets"]
-      |> Cast.list()
-      |> Enum.flat_map(fn
-        %{} = target -> target_for(input.skills, target)
-        _other -> []
-      end)
+      found
+      |> Enum.flat_map(&target_for(input.skills, &1))
       |> Enum.uniq_by(& &1.skill_id)
       |> Enum.take(12)
 
-    if targets == [], do: {:error, "no catalog skills"}, else: {:ok, targets}
+    case {targets, missing} do
+      {[], _missing} -> {:error, "no catalog skills"}
+      {targets, []} -> {:ok, targets}
+      {targets, missing} -> {:ok, targets, [left_out(missing)]}
+    end
+  end
+
+  defp left_out(missing) do
+    names = missing |> Enum.map(&Cast.text(&1["skill"], 40)) |> Enum.reject(&is_nil/1) |> Enum.take(5)
+    "Left out #{length(missing)} suggestion(s) not in the skill catalog: #{Enum.join(names, ", ")}."
   end
 
   defp target_for(skills, target) do

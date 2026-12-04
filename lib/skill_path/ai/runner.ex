@@ -22,7 +22,14 @@ defmodule SkillPath.AI.Runner do
   @budget_ms 90_000
   @call_timeout_ms 45_000
 
-  @type result :: %{value: term(), source: :ai | :rules, provider: String.t() | nil, run: Run.t()}
+  @type result :: %{
+          value: term(),
+          source: :ai | :rules,
+          provider: String.t() | nil,
+          warnings: [String.t()],
+          last_error: String.t() | nil,
+          run: Run.t()
+        }
 
   @doc """
   Runs `job` on `input`. Options: `:notify` (a pid), `:ref` (any term, sent
@@ -35,13 +42,21 @@ defmodule SkillPath.AI.Runner do
     settings = Keyword.fetch!(opts, :settings)
     ctx = %{job: job, input: input, opts: opts, settings: settings, started: started}
 
-    {outcome, value, provider, attempts} =
-      if settings.enabled, do: chain(ctx), else: {:disabled, job.fallback(input), nil, []}
+    {outcome, {value, warnings}, provider, attempts} =
+      if settings.enabled, do: chain(ctx), else: {:disabled, {job.fallback(input), []}, nil, []}
 
     run = log(ctx, outcome, provider, attempts)
     source = if outcome == :ok, do: :ai, else: :rules
     notify(ctx, {:done, %{source: source, provider: provider && provider.label, outcome: outcome}})
-    %{value: value, source: source, provider: provider && provider.label, run: run}
+
+    %{
+      value: value,
+      source: source,
+      provider: provider && provider.label,
+      warnings: warnings,
+      last_error: last_error(outcome, attempts),
+      run: run
+    }
   end
 
   defp chain(ctx) do
@@ -65,7 +80,7 @@ defmodule SkillPath.AI.Runner do
 
       {:fallback, attempts} ->
         notify(ctx, {:fallback, "No AI answer, so the rule-based version answered."})
-        {:fallback, ctx.job.fallback(ctx.input), nil, Enum.reverse(attempts)}
+        {:fallback, {ctx.job.fallback(ctx.input), []}, nil, Enum.reverse(attempts)}
     end
   end
 
@@ -115,11 +130,26 @@ defmodule SkillPath.AI.Runner do
     timeout = min(@call_timeout_ms, max(@budget_ms - elapsed(ctx), 1_000))
     opts = [timeout: timeout, attempt: attempt, system: ctx.job.system_prompt()]
 
-    with {:ok, answer} <- provider.module.complete(provider.model, prompt, ctx.job.schema(), opts),
-         {:error, reason} <- ctx.job.cast(answer, ctx.input) do
-      {:error, {:transient, "answer rejected: #{reason}"}}
+    with {:ok, answer} <- provider.module.complete(provider.model, prompt, ctx.job.schema(), opts) do
+      case ctx.job.cast(answer, ctx.input) do
+        {:ok, value} -> {:ok, {value, []}}
+        {:ok, value, warnings} -> {:ok, {value, warnings}}
+        {:error, reason} -> {:error, {:transient, "answer rejected: #{reason}"}}
+      end
     end
   end
+
+  defp last_error(:disabled, _attempts), do: "AI is switched off"
+  defp last_error(:ok, _attempts), do: nil
+
+  defp last_error(:fallback, attempts) do
+    # The most telling failure: one that says what to fix beats a generic one.
+    errors = for %{"ok" => false, "error" => error} <- attempts, do: error
+    Enum.find(errors, &actionable?/1) || List.last(errors)
+  end
+
+  defp actionable?(error),
+    do: String.starts_with?(error, ["chaos", "the claude CLI", "Ollama is not", "spending", "model "])
 
   defp over_budget?(ctx), do: elapsed(ctx) >= @budget_ms
 

@@ -27,10 +27,7 @@ defmodule SkillPathWeb.ProfileLive.Index do
   def handle_event("create", %{"profile" => params}, socket) do
     case Profiles.create_profile(params) do
       {:ok, profile} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "Profile created. Add your skills and a goal.")
-         |> push_navigate(to: ~p"/profiles/#{profile}")}
+        {:noreply, push_navigate(socket, to: ~p"/profiles/#{profile}/welcome")}
 
       {:error, changeset} ->
         {:noreply, assign(socket, :form, to_form(changeset))}

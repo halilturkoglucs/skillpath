@@ -383,6 +383,27 @@ defmodule SkillPath.Planning do
     end
   end
 
+  @doc """
+  Saves a study plan on a step: `summary`, `tasks` (title and minutes),
+  `check` and `tip`, plus who wrote it (`source`, `provider`).
+  """
+  @spec save_study_plan(LearningPath.t(), pos_integer(), map(), :ai | :rules, String.t() | nil) ::
+          {:ok, PathStep.t()} | {:error, :not_found}
+  def save_study_plan(path, step_id, plan, source, provider) do
+    with {:ok, step} <- fetch_step(path, step_id) do
+      stored = %{
+        "summary" => plan.summary,
+        "tasks" => Enum.map(plan.tasks, &%{"title" => &1.title, "minutes" => &1.minutes}),
+        "check" => plan.check,
+        "tip" => plan.tip,
+        "source" => Atom.to_string(source),
+        "provider" => provider
+      }
+
+      step |> Ecto.Changeset.change(study_plan: stored) |> Repo.update()
+    end
+  end
+
   @doc "A changeset for the step edit form."
   @spec change_step(PathStep.t(), map()) :: Ecto.Changeset.t()
   def change_step(%PathStep{} = step, attrs \\ %{}), do: PathStep.edit_changeset(step, attrs)
