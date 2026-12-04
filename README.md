@@ -28,7 +28,7 @@ Updated with every feature commit. Full plan: [`docs/plan.md`](docs/plan.md).
 | Skill catalog (kit graph + Elixir/Rust custom skills, aliases, search, tree traversal) | Done |
 | 1. Skill profile: profiles, several home stacks, daily minutes and days per week, skills with levels (search by name or alias, add custom skills) | Done (manual entry) |
 | 1. Onboarding imports (CSV, CV, GitHub, review screen) | Not started |
-| Preferences ("what matters to you") and up to 3 goals merged into one combined goal | Done (rule-based; AI reading of free text not started) |
+| Preferences ("what matters to you") and up to 3 goals merged into one combined goal; goals editable with their target skills, targets pre-filled from the goal's own words | Done (rule-based; AI reading of free text not started) |
 | 2. Gap analysis: grouped by area with prerequisites first, dependency panel per skill; missing and below-level skills, implied parent levels, home-stack credit, foundational prerequisites, transfer from sibling skills; remove, restore or add skills | Done (rule-based) |
 | 3. Learning path: three strategies (fastest, foundations first, learn by building), one recommended with a reason, time per step in daily sessions, finish date, realism check with a suggested daily time, start or switch a path (rescheduled when daily time changes) | Done (rule-based) |
 | 4. Progress check and drift detection | Not started |
@@ -42,6 +42,8 @@ Updated with every feature commit. Full plan: [`docs/plan.md`](docs/plan.md).
 | Accessibility: WCAG AA colour contrast in the light theme, skip link, visible focus ring, reduced motion, labelled controls, shapes as well as colours for levels | Done |
 | Summary tiles (skills, goals, to learn, finish date) that link to each tab | Done |
 | Tabbed profile page with the tab in the URL | Done |
+| Every delete asks in a confirmation dialog; bulk select and delete for profiles, skills, gaps and goals | Done |
+| Goal labels (G1, G2) show the goal title on hover and to screen readers, with a key | Done |
 
 ## Network and model calls
 

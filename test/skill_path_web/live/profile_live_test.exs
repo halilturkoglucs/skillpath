@@ -22,6 +22,24 @@ defmodule SkillPathWeb.ProfileLiveTest do
              |> render_submit()
   end
 
+  test "profiles: delete one after confirming, and bulk delete", %{conn: conn} do
+    {:ok, a} = Profiles.create_profile(%{name: "Ada"})
+    {:ok, _b} = Profiles.create_profile(%{name: "Grace"})
+    {:ok, _c} = Profiles.create_profile(%{name: "Linus"})
+    {:ok, view, _html} = live(conn, ~p"/profiles")
+
+    view |> element("#delete-profile-#{a.id}") |> render_click()
+    assert has_element?(view, "#confirm-modal", "Ada")
+    view |> element("#confirm-ok") |> render_click()
+    refute has_element?(view, "#delete-profile-#{a.id}")
+
+    view |> element("#select-all-profiles") |> render_click()
+    view |> element("#bulk-delete-profiles") |> render_click()
+    assert has_element?(view, "#confirm-modal", "Delete 2 profiles?")
+    view |> element("#confirm-ok") |> render_click()
+    assert Profiles.list_profiles() == []
+  end
+
   describe "profile page" do
     setup %{conn: conn} do
       {:ok, profile} = Profiles.create_profile(%{name: "Ada"})
@@ -76,7 +94,9 @@ defmodule SkillPathWeb.ProfileLiveTest do
       assert has_element?(view, "#gap-table", "Kubernetes")
 
       kubernetes = Catalog.match_name(Catalog.list_skills(), "Kubernetes")
-      view |> element("#gap-#{kubernetes.id} button[phx-click=exclude_gap]") |> render_click()
+      view |> element("#gap-#{kubernetes.id} button[phx-value-action=exclude_gap]") |> render_click()
+      assert has_element?(view, "#confirm-modal", "Kubernetes")
+      view |> element("#confirm-ok") |> render_click()
       refute has_element?(view, "#gap-table", "Kubernetes")
       assert has_element?(view, "#excluded-list", "Kubernetes")
 
@@ -159,6 +179,88 @@ defmodule SkillPathWeb.ProfileLiveTest do
       {:ok, view, _html} = live(conn, ~p"/profiles/#{profile}?tab=path")
       assert has_element?(view, "#path-rescheduled")
       assert has_element?(view, "#path-stats", "Sessions of #{profile.minutes_per_day + 30} min")
+    end
+
+    test "deletes ask first; cancel keeps the goal, confirm deletes it", %{view: view, profile: profile} do
+      add_goal(view, "devops")
+      [goal] = Profiles.get_profile!(profile.id).goals
+
+      view |> element("#delete-goal-#{goal.id}") |> render_click()
+      assert has_element?(view, "#confirm-modal[role=dialog][aria-modal=true]", "Delete this goal?")
+      view |> element("#confirm-cancel") |> render_click()
+      refute has_element?(view, "#confirm-modal")
+      assert has_element?(view, "#goal-#{goal.id}")
+
+      view |> element("#delete-goal-#{goal.id}") |> render_click()
+      render_keydown(view, "cancel_confirm", %{"key" => "Escape"})
+      refute has_element?(view, "#confirm-modal")
+
+      view |> element("#delete-goal-#{goal.id}") |> render_click()
+      view |> element("#confirm-ok") |> render_click()
+      refute has_element?(view, "#goal-#{goal.id}")
+    end
+
+    test "bulk: select gaps and remove them together", %{view: view} do
+      add_goal(view, "devops")
+      open_tab(view, "gaps")
+      view |> element("#select-all-gaps") |> render_click()
+      assert has_element?(view, "#bulk-gaps")
+
+      view |> element("#bulk-exclude-gaps") |> render_click()
+      assert has_element?(view, "#confirm-modal", "from your gaps?")
+      view |> element("#confirm-ok") |> render_click()
+      refute has_element?(view, "#gap-table")
+      assert has_element?(view, "#excluded-list")
+    end
+
+    test "bulk: select skills and remove them; a tampered id is ignored", %{view: view} do
+      for q <- ["elixir", "docker"] do
+        render_change(view, "search_skill", %{"q" => q, "level" => "beginner"})
+        view |> element("#skill-results button", ~r/^\s*#{String.capitalize(q)}/i) |> render_click()
+      end
+
+      view |> element("#select-all-skills") |> render_click()
+      render_click(view, "toggle_select", %{"list" => "skills", "id" => "999999"})
+      view |> element("#bulk-remove-skills") |> render_click()
+      assert has_element?(view, "#confirm-modal", "Remove 2 skills")
+      view |> element("#confirm-ok") |> render_click()
+      refute has_element?(view, "#profile-skills")
+    end
+
+    test "goals: edit title and targets; suggestions come from the goal's words", %{view: view} do
+      open_tab(view, "goals")
+
+      view
+      |> form("#custom-goal-form", goal: %{kind: "project", title: "Senior Rust service with Docker"})
+      |> render_change()
+
+      assert has_element?(view, "#custom-goal-suggestions", "Rust")
+
+      view
+      |> form("#custom-goal-form", goal: %{kind: "project", title: "Senior Rust service with Docker"})
+      |> render_submit()
+
+      assert has_element?(view, "#goal-editor #goal-targets", "Rust")
+      assert has_element?(view, "#goal-editor #goal-targets", "Docker")
+
+      view |> form("#add-goal-target-form", name: "kubernetes", level: "beginner") |> render_submit()
+      assert has_element?(view, "#goal-targets", "Kubernetes")
+
+      view |> form("#goal-edit-form", goal: %{title: "Rust platform work"}) |> render_submit()
+      assert has_element?(view, "#goals-card", "Rust platform work")
+
+      rust = Catalog.match_name(Catalog.list_skills(), "Rust")
+      view |> element("#goal-target-#{rust.id} button") |> render_click()
+      view |> element("#confirm-ok") |> render_click()
+      refute has_element?(view, "#goal-target-#{rust.id}")
+    end
+
+    test "gaps explain each reason in words and goal badges carry the full title", %{view: view} do
+      add_goal(view, "devops")
+      open_tab(view, "gaps")
+      assert has_element?(view, "#gap-table", "Not in your profile yet. Your goal needs it at")
+      assert has_element?(view, "#gap-goal-key", "G1")
+      assert has_element?(view, "#gap-table .tooltip[data-tip]")
     end
   end
 

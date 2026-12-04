@@ -175,6 +175,15 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** see `git log --grep="Decision: D11"`
 - **Looking back:**
 
+### D12. Deletes confirm in a server-side dialog; goals editable, targets pre-filled
+
+- **When:** day 1 · **Area:** UX
+- **Context:** deletes were instant, goals could not be edited, a custom goal had no target skills.
+- **Choice:** one confirm dialog driven by LiveView state (focus trap, Escape, names listed) for every delete, single or bulk; checkbox selection with a bulk bar on profiles, skills, gaps and goals; goal editor with target skills; targets suggested from the goal's own words by whole-word catalog matching (no regex built from user text).
+- **Why:** testable without a browser, one code path for single and bulk. The AI version will read goals the matcher cannot.
+- **Agent's role:** I asked for confirmations, bulk actions, editing and pre-filled targets; the agent chose server-side state over `data-confirm` and the matching rules.
+- **Commits:** see `git log --grep="Decision: D12"`
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.

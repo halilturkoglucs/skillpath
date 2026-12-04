@@ -118,4 +118,41 @@ defmodule SkillPath.ProfilesTest do
       assert %PlanGoal{targets: []} = profile.id |> Profiles.get_profile!() |> Profiles.plan_goal()
     end
   end
+
+  describe "bulk and goal target edits" do
+    test "delete_goals only touches the profile's own goals" do
+      {:ok, mine} = Profiles.create_profile(%{name: "Mine"})
+      {:ok, theirs} = Profiles.create_profile(%{name: "Theirs"})
+      {:ok, my_goal} = Profiles.create_goal(mine, %{kind: :role, title: "A"})
+      {:ok, their_goal} = Profiles.create_goal(theirs, %{kind: :role, title: "B"})
+
+      assert Profiles.delete_goals(mine, [my_goal.id, their_goal.id]) == 1
+      assert [%{id: id}] = Profiles.get_profile!(theirs.id).goals
+      assert id == their_goal.id
+    end
+
+    test "put and remove goal targets" do
+      {:ok, profile} = Profiles.create_profile(%{name: "Ada"})
+      {:ok, goal} = Profiles.create_goal(profile, %{kind: :project, title: "P"})
+
+      {:ok, goal} = Profiles.put_goal_target(goal, 1, :beginner)
+      {:ok, goal} = Profiles.put_goal_target(goal, 1, :advanced)
+      assert [%{skill_id: 1, level: :advanced}] = goal.targets
+
+      {:ok, goal} = Profiles.remove_goal_target(goal, 1)
+      assert goal.targets == []
+    end
+
+    test "remove_skills and exclude_gap_skills work on several ids" do
+      {:ok, profile} = Profiles.create_profile(%{name: "Bo"})
+      ids = Catalog.list_skills() |> Enum.take(2) |> Enum.map(& &1.id)
+      for id <- ids, do: {:ok, _} = Profiles.put_skill(profile, %{skill_id: id, level: :beginner})
+
+      :ok = Profiles.remove_skills(profile, ids)
+      assert Profiles.get_profile!(profile.id).skills == []
+
+      {:ok, profile} = Profiles.exclude_gap_skills(profile, [3, 4])
+      assert Enum.sort(profile.excluded_skill_ids) == [3, 4]
+    end
+  end
 end

@@ -40,6 +40,12 @@ defmodule SkillPath.Profiles.PlanGoal do
     goals |> Enum.with_index(1) |> Map.new(fn {goal, i} -> {goal.id, "G#{i}"} end)
   end
 
+  @doc "Each goal's label and full title, by goal id: for badges with a tooltip."
+  @spec goal_info(t()) :: %{pos_integer() => %{label: String.t(), title: String.t()}}
+  def goal_info(%__MODULE__{goals: goals}) do
+    goals |> Enum.with_index(1) |> Map.new(fn {goal, i} -> {goal.id, %{label: "G#{i}", title: goal.title}} end)
+  end
+
   @doc "Targets that serve more than one goal: where the goals overlap."
   @spec shared_targets(t()) :: [target()]
   def shared_targets(%__MODULE__{targets: targets}), do: Enum.filter(targets, &(length(&1.serves) > 1))

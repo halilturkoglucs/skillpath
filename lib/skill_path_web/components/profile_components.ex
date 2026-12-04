@@ -250,6 +250,7 @@ defmodule SkillPathWeb.ProfileComponents do
   attr :results, :list, required: true
   attr :new_level, :atom, required: true
   attr :exact_match?, :boolean, required: true, doc: "the query already names a catalog skill or alias"
+  attr :checked, :any, required: true, doc: "MapSet of skill ids selected for a bulk action"
 
   def skills_card(assigns) do
     ~H"""
@@ -301,17 +302,41 @@ defmodule SkillPathWeb.ProfileComponents do
           No skills yet. Search above to add them; import from a CV, CSV or GitHub is coming next.
         </div>
 
+        <.bulk_bar list="skills" selected={@checked} noun="skills">
+          <button
+            type="button"
+            class="btn btn-xs btn-error"
+            phx-click="ask_confirm"
+            phx-value-action="remove_skills"
+            id="bulk-remove-skills"
+          >
+            <.icon name="hero-trash" class="size-4" /> Remove
+          </button>
+        </.bulk_bar>
+
         <table :if={@profile.skills != []} class="table table-sm" id="profile-skills">
+          <caption class="sr-only">Your current skills</caption>
           <thead>
             <tr>
-              <th>Skill</th>
-              <th>Level</th>
-              <th>Source</th>
-              <th></th>
+              <th scope="col" class="w-8">
+                <.select_all_box
+                  list="skills"
+                  selected={@checked}
+                  total={length(@profile.skills)}
+                  label="Select all skills"
+                />
+              </th>
+              <th scope="col">Skill</th>
+              <th scope="col">Level</th>
+              <th scope="col">Source</th>
+              <th scope="col"><span class="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
             <tr :for={ps <- @profile.skills} id={"profile-skill-#{ps.skill_id}"}>
+              <td>
+                <.select_box list="skills" id={ps.skill_id} selected={@checked} label={ps.skill.name} />
+              </td>
               <td class="font-medium">
                 {ps.skill.name}
                 <span :if={ps.skill.source == :custom} class="badge badge-xs badge-ghost">custom</span>
@@ -319,7 +344,8 @@ defmodule SkillPathWeb.ProfileComponents do
               <td>
                 <form phx-change="set_level" id={"level-form-#{ps.skill_id}"}>
                   <input type="hidden" name="skill_id" value={ps.skill_id} />
-                  <select name="level" class="select select-xs">
+                  <label for={"level-select-#{ps.skill_id}"} class="sr-only">Level for {ps.skill.name}</label>
+                  <select name="level" id={"level-select-#{ps.skill_id}"} class="select select-xs">
                     {Phoenix.HTML.Form.options_for_select(Level.options(), ps.level)}
                   </select>
                 </form>
@@ -329,7 +355,8 @@ defmodule SkillPathWeb.ProfileComponents do
                 <button
                   type="button"
                   class="btn btn-xs btn-ghost"
-                  phx-click="remove_skill"
+                  phx-click="ask_confirm"
+                  phx-value-action="remove_skill"
                   phx-value-id={ps.skill_id}
                   aria-label={"Remove #{ps.skill.name}"}
                 >
@@ -418,55 +445,132 @@ defmodule SkillPathWeb.ProfileComponents do
   attr :plan_goal, PlanGoal, required: true
   attr :skill_names, :map, required: true
   attr :goal_form, :map, required: true
+  attr :checked, :any, required: true, doc: "MapSet of goal ids selected for a bulk action"
+  attr :editing_goal_id, :integer, default: nil
+  attr :goal_edit_form, :map, default: nil
+  attr :goal_suggestions, :list, default: [], doc: "targets suggested by the edited goal's words"
+  attr :custom_suggestions, :list, default: [], doc: "targets the new custom goal will start with"
+  attr :catalog_names, :list, required: true
 
   def goals_card(assigns) do
     assigns =
       assigns
-      |> assign(:labels, PlanGoal.labels(assigns.plan_goal))
+      |> assign(:labels, PlanGoal.goal_info(assigns.plan_goal))
       |> assign(:full?, length(assigns.profile.goals) >= Profiles.max_goals())
 
     ~H"""
-    <section class="card bg-base-100 border border-base-300" id="goals-card">
-      <div class="card-body">
-        <h2 class="card-title text-base">
-          <.icon name="hero-flag" class="size-5" /> Goals
-          <span class="badge badge-ghost">{length(@profile.goals)}/{Profiles.max_goals()}</span>
-        </h2>
+    <section
+      class="card bg-base-100 border border-base-300"
+      id="goals-card"
+      aria-labelledby="goals-title"
+    >
+      <div class="card-body gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="card-title text-base" id="goals-title">
+            <.icon name="hero-flag" class="size-5" /> Goals
+            <span class="badge badge-ghost">{length(@profile.goals)}/{Profiles.max_goals()}</span>
+          </h2>
+          <label :if={length(@profile.goals) > 1} class="flex items-center gap-2 text-sm">
+            <.select_all_box
+              list="goals"
+              selected={@checked}
+              total={length(@profile.goals)}
+              label="Select all goals"
+            /> Select all
+          </label>
+        </div>
 
-        <div
+        <.bulk_bar list="goals" selected={@checked} noun="goals">
+          <button
+            type="button"
+            class="btn btn-xs btn-error"
+            phx-click="ask_confirm"
+            phx-value-action="delete_goals"
+            id="bulk-delete-goals"
+          >
+            <.icon name="hero-trash" class="size-4" /> Delete
+          </button>
+        </.bulk_bar>
+
+        <datalist id="goal-skill-names">
+          <option :for={name <- @catalog_names} value={name} />
+        </datalist>
+
+        <article
           :for={goal <- @profile.goals}
-          class="rounded-box border border-base-300 p-3"
+          class={[
+            "rounded-box border p-3",
+            goal.id == @editing_goal_id && "border-primary",
+            goal.id != @editing_goal_id && "border-base-300"
+          ]}
           id={"goal-#{goal.id}"}
+          aria-labelledby={"goal-title-#{goal.id}"}
         >
-          <div class="flex items-start justify-between gap-2">
-            <div>
-              <span class="badge badge-primary badge-sm">{@labels[goal.id]}</span>
-              <span class="badge badge-outline badge-sm">{goal.kind}</span>
-              <p class="mt-1 font-medium">{goal.title}</p>
+          <div class="flex items-start gap-3">
+            <.select_box list="goals" id={goal.id} selected={@checked} label={goal.title} />
+            <div class="flex-1">
+              <div class="flex flex-wrap items-center gap-1">
+                <.goal_badge info={@labels[goal.id]} size="badge-sm" />
+                <span class="badge badge-outline badge-sm">{kind_label(goal.kind)}</span>
+              </div>
+              <h3 class="mt-1 font-medium" id={"goal-title-#{goal.id}"}>{goal.title}</h3>
+              <p :if={goal.description not in [nil, ""]} class="text-sm text-base-content/80">
+                {goal.description}
+              </p>
             </div>
-            <button
-              type="button"
-              class="btn btn-xs btn-ghost"
-              phx-click="delete_goal"
-              phx-value-id={goal.id}
-              aria-label={"Delete goal #{goal.title}"}
-            >
-              <.icon name="hero-trash" class="size-4" />
-            </button>
+            <div class="flex gap-1">
+              <button
+                :if={goal.id != @editing_goal_id}
+                type="button"
+                class="btn btn-xs btn-ghost"
+                phx-click="edit_goal"
+                phx-value-id={goal.id}
+                id={"edit-goal-#{goal.id}"}
+              >
+                <.icon name="hero-pencil-square" class="size-4" /> Edit
+              </button>
+              <button
+                type="button"
+                class="btn btn-xs btn-ghost"
+                phx-click="ask_confirm"
+                phx-value-action="delete_goal"
+                phx-value-id={goal.id}
+                aria-label={"Delete goal #{goal.title}"}
+                id={"delete-goal-#{goal.id}"}
+              >
+                <.icon name="hero-trash" class="size-4" />
+              </button>
+            </div>
           </div>
-          <div class="mt-2 flex flex-wrap gap-1">
+
+          <div :if={goal.id != @editing_goal_id} class="mt-2 flex flex-wrap gap-1">
             <span :for={t <- goal.targets} class="badge badge-sm badge-ghost">
               {@skill_names[t.skill_id]} · {Level.label(t.level)}
             </span>
-            <span :if={goal.targets == []} class="text-xs text-base-content/75">
-              No target skills yet.
-            </span>
+            <button
+              :if={goal.targets == []}
+              type="button"
+              class="btn btn-xs btn-outline btn-primary"
+              phx-click="edit_goal"
+              phx-value-id={goal.id}
+            >
+              <.icon name="hero-plus" class="size-4" /> No target skills yet: add some
+            </button>
           </div>
-        </div>
+
+          <.goal_editor
+            :if={goal.id == @editing_goal_id}
+            goal={goal}
+            form={@goal_edit_form}
+            skill_names={@skill_names}
+            suggestions={@goal_suggestions}
+          />
+        </article>
 
         <div :if={not @full?} class="space-y-3">
           <form id="template-goal-form" phx-submit="add_template_goal" class="flex gap-2">
-            <select name="template" class="select select-sm flex-1">
+            <label for="template-goal-select" class="sr-only">Ready-made goal</label>
+            <select name="template" id="template-goal-select" class="select select-sm flex-1">
               <option value="">Pick a ready-made goal…</option>
               {Phoenix.HTML.Form.options_for_select(
                 Enum.map(GoalTemplates.all(), &{&1.title, &1.key}),
@@ -476,22 +580,50 @@ defmodule SkillPathWeb.ProfileComponents do
             <button class="btn btn-sm btn-primary">Add</button>
           </form>
 
-          <details class="collapse collapse-arrow border border-base-300">
+          <details class="collapse collapse-arrow border border-base-300" id="custom-goal">
             <summary class="collapse-title text-sm">Or describe your own goal</summary>
             <div class="collapse-content">
-              <.form for={@goal_form} id="custom-goal-form" phx-submit="add_custom_goal">
+              <.form
+                for={@goal_form}
+                id="custom-goal-form"
+                phx-change="preview_custom_goal"
+                phx-submit="add_custom_goal"
+              >
                 <.input
                   field={@goal_form[:kind]}
                   type="select"
                   label="Kind"
-                  options={Enum.map(Goal.kinds(), &{Phoenix.Naming.humanize(&1), &1})}
+                  options={Enum.map(Goal.kinds(), &{kind_label(&1), &1})}
                 />
                 <.input
                   field={@goal_form[:title]}
                   label="Title"
-                  placeholder="Contribute to Phoenix open source"
+                  placeholder="Senior Rust engineer working with Docker"
+                  phx-debounce="300"
                 />
-                <.input field={@goal_form[:description]} type="textarea" label="Description" />
+                <.input
+                  field={@goal_form[:description]}
+                  type="textarea"
+                  label="Description"
+                  phx-debounce="300"
+                />
+                <div class="mb-3 text-sm" id="custom-goal-suggestions" aria-live="polite">
+                  <p :if={@custom_suggestions == []} class="text-base-content/75">
+                    Name the skills in your own words and they become target skills.
+                    You can add or change them after.
+                  </p>
+                  <div :if={@custom_suggestions != []}>
+                    <p class="text-base-content/80">Starts with these target skills:</p>
+                    <div class="mt-1 flex flex-wrap gap-1">
+                      <span
+                        :for={t <- @custom_suggestions}
+                        class="badge badge-sm badge-primary badge-soft"
+                      >
+                        {@skill_names[t.skill_id]} · {Level.label(t.level)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
                 <.button variant="primary">Add goal</.button>
               </.form>
             </div>
@@ -505,13 +637,134 @@ defmodule SkillPathWeb.ProfileComponents do
     """
   end
 
+  attr :goal, Goal, required: true
+  attr :form, :map, required: true
+  attr :skill_names, :map, required: true
+  attr :suggestions, :list, required: true
+
+  defp goal_editor(assigns) do
+    ~H"""
+    <div class="mt-3 space-y-4 border-t border-base-300 pt-3" id="goal-editor">
+      <.form for={@form} id="goal-edit-form" phx-change="validate_goal" phx-submit="save_goal">
+        <div class="grid gap-x-4 sm:grid-cols-3">
+          <.input
+            field={@form[:kind]}
+            type="select"
+            label="Kind"
+            options={Enum.map(Goal.kinds(), &{kind_label(&1), &1})}
+          />
+          <div class="sm:col-span-2"><.input field={@form[:title]} label="Title" /></div>
+        </div>
+        <.input field={@form[:description]} type="textarea" label="Description" />
+        <div class="flex gap-2">
+          <.button variant="primary" phx-disable-with="Saving...">Save</.button>
+          <button type="button" class="btn" phx-click="cancel_edit_goal" id="cancel-edit-goal">Done</button>
+        </div>
+      </.form>
+
+      <div>
+        <h4 class="text-sm font-semibold" id="goal-targets-title">Target skills</h4>
+        <p class="text-xs text-base-content/75">
+          What this goal needs, and how well. Gap analysis and the path are built from these.
+        </p>
+        <ul class="mt-2 space-y-1" id="goal-targets" aria-labelledby="goal-targets-title">
+          <li
+            :for={t <- @goal.targets}
+            class="flex items-center gap-2"
+            id={"goal-target-#{t.skill_id}"}
+          >
+            <span class="flex-1 text-sm">{@skill_names[t.skill_id]}</span>
+            <form phx-change="set_goal_target" id={"goal-target-level-#{t.skill_id}"}>
+              <input type="hidden" name="skill_id" value={t.skill_id} />
+              <label for={"goal-target-level-select-#{t.skill_id}"} class="sr-only">
+                Level for {@skill_names[t.skill_id]}
+              </label>
+              <select
+                name="level"
+                id={"goal-target-level-select-#{t.skill_id}"}
+                class="select select-xs"
+              >
+                {Phoenix.HTML.Form.options_for_select(Level.options(), t.level)}
+              </select>
+            </form>
+            <button
+              type="button"
+              class="btn btn-xs btn-ghost"
+              phx-click="ask_confirm"
+              phx-value-action="remove_goal_target"
+              phx-value-id={t.skill_id}
+              aria-label={"Remove target #{@skill_names[t.skill_id]}"}
+            >
+              <.icon name="hero-x-mark" class="size-4" />
+            </button>
+          </li>
+          <li :if={@goal.targets == []} class="text-sm text-base-content/75">None yet.</li>
+        </ul>
+      </div>
+
+      <div :if={@suggestions != []} id="goal-suggestions">
+        <p class="text-sm text-base-content/80">Suggested from the goal's words:</p>
+        <div class="mt-1 flex flex-wrap gap-1">
+          <button
+            :for={t <- @suggestions}
+            type="button"
+            class="btn btn-xs btn-outline btn-primary"
+            phx-click="add_goal_target"
+            phx-value-skill_id={t.skill_id}
+            phx-value-level={t.level}
+          >
+            <.icon name="hero-plus-micro" class="size-3" /> {@skill_names[t.skill_id]} · {Level.label(
+              t.level
+            )}
+          </button>
+          <button
+            :if={length(@suggestions) > 1}
+            type="button"
+            class="btn btn-xs btn-primary"
+            phx-click="add_all_goal_suggestions"
+            id="add-all-suggestions"
+          >
+            Add all
+          </button>
+        </div>
+      </div>
+
+      <form
+        id="add-goal-target-form"
+        phx-submit="add_goal_target_by_name"
+        class="flex flex-wrap gap-2"
+      >
+        <label for="goal-target-name" class="sr-only">Skill to add as a target</label>
+        <input
+          type="text"
+          name="name"
+          id="goal-target-name"
+          list="goal-skill-names"
+          placeholder="Add a target skill…"
+          autocomplete="off"
+          class="input input-sm min-w-48 flex-1"
+        />
+        <label for="goal-target-new-level" class="sr-only">Target level</label>
+        <select name="level" id="goal-target-new-level" class="select select-sm w-36">
+          {Phoenix.HTML.Form.options_for_select(Level.options(), :intermediate)}
+        </select>
+        <button class="btn btn-sm btn-primary">Add target</button>
+      </form>
+    </div>
+    """
+  end
+
+  defp kind_label(:role), do: "Role"
+  defp kind_label(:project), do: "Project"
+  defp kind_label(:stack), do: "New stack"
+
   attr :plan_goal, PlanGoal, required: true
   attr :skill_names, :map, required: true
 
   def plan_goal_card(assigns) do
     assigns =
       assigns
-      |> assign(:labels, PlanGoal.labels(assigns.plan_goal))
+      |> assign(:labels, PlanGoal.goal_info(assigns.plan_goal))
       |> assign(:shared, length(PlanGoal.shared_targets(assigns.plan_goal)))
 
     ~H"""
@@ -528,7 +781,7 @@ defmodule SkillPathWeb.ProfileComponents do
             <span>{@skill_names[t.skill_id]}
             <span class="text-base-content/75">· {Level.label(t.level)}</span></span>
             <span class="flex gap-1">
-              <span :for={goal_id <- t.serves} class="badge badge-xs badge-primary">{@labels[goal_id]}</span>
+              <.goal_badge :for={goal_id <- t.serves} info={@labels[goal_id]} />
             </span>
           </li>
         </ul>

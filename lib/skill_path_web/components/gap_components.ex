@@ -10,7 +10,8 @@ defmodule SkillPathWeb.GapComponents do
 
   attr :result, :map, required: true, doc: "a `SkillPath.Planning.Gaps.Result`"
   attr :groups, :list, required: true, doc: "from `Gaps.grouped/2`"
-  attr :labels, :map, required: true, doc: "goal id to label, for example G1"
+  attr :labels, :map, required: true, doc: "goal id to %{label, title}"
+  attr :checked, :any, required: true, doc: "MapSet of gap skill ids selected for a bulk action"
   attr :excluded, :list, required: true, doc: "skills the learner removed"
   attr :skill_names, :list, required: true, doc: "catalog names for the add field"
   attr :has_targets?, :boolean, required: true
@@ -40,6 +41,19 @@ defmodule SkillPathWeb.GapComponents do
         </p>
 
         <.legend />
+        <.goal_key goals={@labels} id="gap-goal-key" />
+
+        <.bulk_bar list="gaps" selected={@checked} noun="skills">
+          <button
+            type="button"
+            class="btn btn-xs btn-error"
+            phx-click="ask_confirm"
+            phx-value-action="exclude_gaps"
+            id="bulk-exclude-gaps"
+          >
+            <.icon name="hero-x-mark" class="size-4" /> Remove from gaps
+          </button>
+        </.bulk_bar>
 
         <p :if={not @has_targets? and @result.gaps == []} class="text-sm text-base-content/75">
           Add a goal to see what you're missing.
@@ -51,6 +65,14 @@ defmodule SkillPathWeb.GapComponents do
               <caption class="sr-only">Skills to learn, grouped by area</caption>
               <thead>
                 <tr>
+                  <th scope="col" class="w-8">
+                    <.select_all_box
+                      list="gaps"
+                      selected={@checked}
+                      total={length(@result.gaps)}
+                      label="Select all skills to learn"
+                    />
+                  </th>
                   <th scope="col">Skill</th>
                   <th scope="col">Level: now → target</th>
                   <th scope="col">Why</th>
@@ -60,7 +82,7 @@ defmodule SkillPathWeb.GapComponents do
               </thead>
               <tbody :for={group <- @groups} id={"gap-group-#{group.root.id}"}>
                 <tr class="bg-base-200">
-                  <th scope="rowgroup" colspan="5" class="text-sm font-semibold">
+                  <th scope="rowgroup" colspan="6" class="text-sm font-semibold">
                     {group.root.name}
                     <span class="font-normal text-base-content/75">· {length(group.gaps)}</span>
                   </th>
@@ -70,6 +92,14 @@ defmodule SkillPathWeb.GapComponents do
                   id={"gap-#{gap.skill.id}"}
                   class={[gap.skill.id == @selected && "bg-primary/10"]}
                 >
+                  <td>
+                    <.select_box
+                      list="gaps"
+                      id={gap.skill.id}
+                      selected={@checked}
+                      label={gap.skill.name}
+                    />
+                  </td>
                   <td>
                     <button
                       type="button"
@@ -92,8 +122,9 @@ defmodule SkillPathWeb.GapComponents do
                   <td class="whitespace-nowrap">
                     <.level_track current={gap.current} target={gap.target} />
                   </td>
-                  <td>
-                    <div class="flex flex-wrap gap-1">
+                  <td class="min-w-56">
+                    <p class="text-sm">{reason_text(gap)}</p>
+                    <div class="mt-1 flex flex-wrap gap-1">
                       <.reason_badge gap={gap} />
                       <span :if={gap.current_source == :implied} class="badge badge-xs badge-ghost">
                         partly known from related skills
@@ -108,16 +139,15 @@ defmodule SkillPathWeb.GapComponents do
                     </div>
                   </td>
                   <td class="whitespace-nowrap">
-                    <span :for={goal_id <- gap.serves} class="badge badge-xs badge-primary mr-1">
-                      {@labels[goal_id]}
-                    </span>
+                    <.goal_badge :for={goal_id <- gap.serves} info={@labels[goal_id]} />
                     <span :if={gap.serves == []} class="badge badge-xs badge-outline">added by you</span>
                   </td>
                   <td class="text-right">
                     <button
                       type="button"
                       class="btn btn-xs btn-ghost"
-                      phx-click="exclude_gap"
+                      phx-click="ask_confirm"
+                      phx-value-action="exclude_gap"
                       phx-value-id={gap.skill.id}
                       aria-label={"Remove #{gap.skill.name} from the gap list"}
                     >
@@ -298,14 +328,14 @@ defmodule SkillPathWeb.GapComponents do
   attr :gap, Gap, required: true
 
   defp reason_badge(%{gap: %Gap{reason: :missing}} = assigns),
-    do: ~H|<span class="badge badge-xs badge-warning">missing</span>|
+    do: ~H|<span class="badge badge-xs badge-warning">new skill</span>|
 
   defp reason_badge(%{gap: %Gap{reason: :below_level}} = assigns),
     do: ~H|<span class="badge badge-xs badge-info">level up</span>|
 
   defp reason_badge(%{gap: %Gap{reason: :prerequisite}} = assigns) do
     ~H"""
-    <span class="badge badge-xs badge-secondary">prerequisite for {@gap.required_by.name}</span>
+    <span class="badge badge-xs badge-secondary">prerequisite</span>
     """
   end
 
@@ -349,6 +379,20 @@ defmodule SkillPathWeb.GapComponents do
   # "New" reads better than "None" for a skill you have not started.
   defp from_name(0), do: "New"
   defp from_name(value), do: level_name(value)
+
+  @doc false
+  # One plain sentence per row, so the badges are never the only explanation.
+  def reason_text(%Gap{reason: :missing, serves: []} = gap),
+    do: "Not in your profile. You added it to learn, up to #{level_name(gap.target)}."
+
+  def reason_text(%Gap{reason: :missing} = gap),
+    do: "Not in your profile yet. Your goal needs it at #{level_name(gap.target)}."
+
+  def reason_text(%Gap{reason: :below_level} = gap),
+    do: "You have it at #{level_name(gap.current)}. Your goal needs #{level_name(gap.target)}."
+
+  def reason_text(%Gap{reason: :prerequisite} = gap),
+    do: "Not a goal skill itself, but #{gap.required_by.name} builds on it. Learn its basics first."
 
   defp level_name(value), do: value |> Level.from_value() |> Level.label()
 

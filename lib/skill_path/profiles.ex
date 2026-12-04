@@ -7,14 +7,15 @@ defmodule SkillPath.Profiles do
   alias SkillPath.Catalog
   alias SkillPath.Profiles.Goal
   alias SkillPath.Profiles.GoalTemplates
+  alias SkillPath.Profiles.Level
+  ## Profiles
   alias SkillPath.Profiles.PlanGoal
   alias SkillPath.Profiles.Profile
   alias SkillPath.Profiles.ProfileSkill
+  alias SkillPath.Profiles.TargetSuggester
   alias SkillPath.Repo
 
   @max_goals 3
-
-  ## Profiles
 
   @doc "All profiles, newest first."
   @spec list_profiles() :: [Profile.t()]
@@ -37,6 +38,7 @@ defmodule SkillPath.Profiles do
   end
 
   @doc "Updates a profile's basics and preferences."
+  ## Skills
   @spec update_profile(Profile.t(), map()) :: {:ok, Profile.t()} | {:error, Ecto.Changeset.t()}
   def update_profile(%Profile{} = profile, attrs) do
     profile
@@ -48,11 +50,17 @@ defmodule SkillPath.Profiles do
   @spec delete_profile(Profile.t()) :: {:ok, Profile.t()} | {:error, Ecto.Changeset.t()}
   def delete_profile(%Profile{} = profile), do: Repo.delete(profile)
 
+  @doc "Deletes several profiles with their skills, goals and paths."
+  @spec delete_profiles([pos_integer()]) :: non_neg_integer()
+  def delete_profiles(ids) when is_list(ids) do
+    {count, _} = Repo.delete_all(from p in Profile, where: p.id in ^ids)
+    count
+  end
+
   @doc "A changeset for profile forms."
   @spec change_profile(Profile.t(), map()) :: Ecto.Changeset.t()
+  ## Goals
   def change_profile(%Profile{} = profile, attrs \\ %{}), do: Profile.changeset(profile, attrs)
-
-  ## Skills
 
   @doc """
   Adds a skill to a profile, or updates it if the profile already has it.
@@ -73,12 +81,14 @@ defmodule SkillPath.Profiles do
 
   @doc "Removes a skill from a profile."
   @spec remove_skill(Profile.t(), pos_integer()) :: :ok
-  def remove_skill(%Profile{id: profile_id}, skill_id) do
-    Repo.delete_all(from ps in ProfileSkill, where: ps.profile_id == ^profile_id and ps.skill_id == ^skill_id)
+  def remove_skill(%Profile{} = profile, skill_id), do: remove_skills(profile, [skill_id])
+
+  @doc "Removes several skills from a profile at once."
+  @spec remove_skills(Profile.t(), [pos_integer()]) :: :ok
+  def remove_skills(%Profile{id: profile_id}, skill_ids) when is_list(skill_ids) do
+    Repo.delete_all(from ps in ProfileSkill, where: ps.profile_id == ^profile_id and ps.skill_id in ^skill_ids)
     :ok
   end
-
-  ## Goals
 
   @doc "The most goals a profile can have."
   @spec max_goals() :: pos_integer()
@@ -117,6 +127,7 @@ defmodule SkillPath.Profiles do
 
   @doc "Updates a goal."
   @spec update_goal(Goal.t(), map()) :: {:ok, Goal.t()} | {:error, Ecto.Changeset.t()}
+  ## Gap list edits
   def update_goal(%Goal{} = goal, attrs) do
     goal
     |> Goal.changeset(attrs)
@@ -127,6 +138,37 @@ defmodule SkillPath.Profiles do
   @spec delete_goal(Goal.t()) :: {:ok, Goal.t()} | {:error, Ecto.Changeset.t()}
   def delete_goal(%Goal{} = goal), do: Repo.delete(goal)
 
+  @doc "Deletes several of a profile's goals; ids of other profiles' goals are ignored."
+  @spec delete_goals(Profile.t(), [pos_integer()]) :: non_neg_integer()
+  def delete_goals(%Profile{id: profile_id}, goal_ids) when is_list(goal_ids) do
+    {count, _} = Repo.delete_all(from g in Goal, where: g.profile_id == ^profile_id and g.id in ^goal_ids)
+    count
+  end
+
+  @doc "Adds a target skill to a goal, or changes its level."
+  @spec put_goal_target(Goal.t(), pos_integer(), Level.t()) ::
+          {:ok, Goal.t()} | {:error, Ecto.Changeset.t()}
+  def put_goal_target(%Goal{} = goal, skill_id, level) do
+    others = Enum.reject(goal.targets, &(&1.skill_id == skill_id))
+    update_targets(goal, others ++ [%{skill_id: skill_id, level: level}])
+  end
+
+  @doc "Removes a target skill from a goal."
+  @spec remove_goal_target(Goal.t(), pos_integer()) :: {:ok, Goal.t()} | {:error, Ecto.Changeset.t()}
+  def remove_goal_target(%Goal{} = goal, skill_id),
+    do: update_targets(goal, Enum.reject(goal.targets, &(&1.skill_id == skill_id)))
+
+  defp update_targets(goal, targets) do
+    update_goal(goal, %{targets: Enum.map(targets, &%{skill_id: &1.skill_id, level: &1.level})})
+  end
+
+  @doc """
+  Target skills suggested by a goal's own title and description, rule-based.
+  Used to pre-fill a goal the learner describes in their own words.
+  """
+  @spec suggest_targets(String.t() | nil) :: [TargetSuggester.suggestion()]
+  def suggest_targets(text), do: TargetSuggester.suggest(text, Catalog.list_skills())
+
   @doc "Fetches a goal that belongs to the profile."
   @spec get_goal!(Profile.t(), pos_integer()) :: Goal.t()
   def get_goal!(%Profile{id: profile_id}, goal_id), do: Repo.get_by!(Goal, id: goal_id, profile_id: profile_id)
@@ -135,7 +177,15 @@ defmodule SkillPath.Profiles do
   @spec plan_goal(Profile.t()) :: PlanGoal.t()
   def plan_goal(%Profile{goals: goals}) when is_list(goals), do: PlanGoal.merge(goals)
 
-  ## Gap list edits
+  @doc "Removes several skills from the gap list at once."
+  @spec exclude_gap_skills(Profile.t(), [pos_integer()]) :: {:ok, Profile.t()} | {:error, Ecto.Changeset.t()}
+  def exclude_gap_skills(%Profile{} = profile, skill_ids) when is_list(skill_ids) do
+    update_gap_overrides(
+      profile,
+      Enum.uniq(skill_ids ++ profile.excluded_skill_ids),
+      Enum.reject(profile.extra_targets, &(&1.skill_id in skill_ids))
+    )
+  end
 
   @doc "Removes a skill from the gap list. It stays out even if a goal needs it."
   @spec exclude_gap_skill(Profile.t(), pos_integer()) :: {:ok, Profile.t()} | {:error, Ecto.Changeset.t()}
@@ -148,7 +198,7 @@ defmodule SkillPath.Profiles do
   end
 
   @doc "Adds a skill to learn on top of the goals, or puts a removed one back."
-  @spec include_gap_skill(Profile.t(), pos_integer(), SkillPath.Profiles.Level.t()) ::
+  @spec include_gap_skill(Profile.t(), pos_integer(), Level.t()) ::
           {:ok, Profile.t()} | {:error, Ecto.Changeset.t()}
   def include_gap_skill(%Profile{} = profile, skill_id, level) do
     extra = Enum.reject(profile.extra_targets, &(&1.skill_id == skill_id)) ++ [%{skill_id: skill_id, level: level}]

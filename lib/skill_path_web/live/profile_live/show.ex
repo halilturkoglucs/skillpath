@@ -16,6 +16,9 @@ defmodule SkillPathWeb.ProfileLive.Show do
   alias SkillPath.Profiles.Goal
   alias SkillPath.Profiles.Level
   alias SkillPath.Profiles.PlanGoal
+  alias SkillPathWeb.PathComponents
+
+  @lists ~w(skills gaps goals)
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -30,6 +33,12 @@ defmodule SkillPathWeb.ProfileLive.Show do
      |> assign(:selected_strategy, nil)
      |> assign(:selected_gap_id, nil)
      |> assign(:tab, "profile")
+     |> assign(:checked, Map.new(@lists, &{&1, MapSet.new()}))
+     |> assign(:confirm, nil)
+     |> assign(:editing_goal_id, nil)
+     |> assign(:goal_edit_form, nil)
+     |> assign(:goal_suggestions, [])
+     |> assign(:custom_suggestions, [])
      |> assign(:goal_form, to_form(Goal.changeset(%Goal{}, %{kind: :role})))
      |> load_profile(id)}
   end
@@ -51,6 +60,99 @@ defmodule SkillPathWeb.ProfileLive.Show do
       end
 
     {:noreply, socket |> assign(:selected_gap_id, selected) |> assign_gap_context()}
+  end
+
+  ## Selection for bulk actions
+
+  def handle_event("toggle_select", %{"list" => list, "id" => id}, socket) when list in @lists do
+    case Integer.parse(id) do
+      {id, ""} -> {:noreply, update(socket, :checked, &Map.update!(&1, list, fn set -> toggle(set, id) end))}
+      _invalid -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("select_all", %{"list" => list}, socket) when list in @lists do
+    {:noreply, update(socket, :checked, &Map.put(&1, list, MapSet.new(selectable_ids(socket, list))))}
+  end
+
+  def handle_event("clear_selection", %{"list" => list}, socket) when list in @lists do
+    {:noreply, update(socket, :checked, &Map.put(&1, list, MapSet.new()))}
+  end
+
+  ## Confirmation: every delete asks first
+
+  def handle_event("ask_confirm", %{"action" => action} = params, socket) do
+    {:noreply, assign(socket, :confirm, confirm_request(action, params, socket))}
+  end
+
+  def handle_event("cancel_confirm", _params, socket), do: {:noreply, assign(socket, :confirm, nil)}
+
+  def handle_event("confirm", _params, %{assigns: %{confirm: nil}} = socket), do: {:noreply, socket}
+
+  def handle_event("confirm", _params, socket) do
+    socket.assigns.confirm.run
+    |> run_confirmed(assign(socket, :confirm, nil))
+    |> noreply()
+  end
+
+  ## Goal editing
+
+  def handle_event("edit_goal", %{"id" => goal_id}, socket) do
+    case find_goal(socket, goal_id) do
+      nil -> {:noreply, socket}
+      goal -> {:noreply, open_goal_editor(socket, goal)}
+    end
+  end
+
+  def handle_event("cancel_edit_goal", _params, socket), do: {:noreply, close_goal_editor(socket)}
+
+  def handle_event("validate_goal", %{"goal" => params}, socket) do
+    with %Goal{} = goal <- editing_goal(socket) do
+      changeset = Goal.changeset(goal, Map.take(params, ~w(kind title description)))
+      {:noreply, assign(socket, :goal_edit_form, to_form(changeset, action: :validate, id: "goal-edit"))}
+    end
+  end
+
+  def handle_event("save_goal", %{"goal" => params}, socket) do
+    with %Goal{} = goal <- editing_goal(socket) do
+      case Profiles.update_goal(goal, Map.take(params, ~w(kind title description))) do
+        {:ok, goal} ->
+          {:noreply, socket |> put_flash(:info, "Goal saved.") |> load_profile(goal.profile_id)}
+
+        {:error, changeset} ->
+          {:noreply, assign(socket, :goal_edit_form, to_form(changeset, id: "goal-edit"))}
+      end
+    end
+  end
+
+  def handle_event("set_goal_target", %{"skill_id" => skill_id, "level" => level}, socket) do
+    put_goal_target(socket, skill_id, parse_level(level))
+  end
+
+  def handle_event("add_goal_target", %{"skill_id" => skill_id, "level" => level}, socket) do
+    put_goal_target(socket, skill_id, parse_level(level))
+  end
+
+  def handle_event("add_all_goal_suggestions", _params, socket) do
+    with %Goal{} = goal <- editing_goal(socket) do
+      targets = goal.targets ++ socket.assigns.goal_suggestions
+      {:ok, _goal} = Profiles.update_goal(goal, %{targets: Enum.map(targets, &Map.take(&1, [:skill_id, :level]))})
+      {:noreply, load_profile(socket, socket.assigns.profile.id)}
+    end
+  end
+
+  def handle_event("add_goal_target_by_name", %{"name" => name, "level" => level}, socket) do
+    case Catalog.match_name(socket.assigns.catalog, name) do
+      nil -> {:noreply, put_flash(socket, :error, "No skill named \"#{String.slice(name, 0, 60)}\".")}
+      skill -> put_goal_target(socket, Integer.to_string(skill.id), parse_level(level))
+    end
+  end
+
+  def handle_event("preview_custom_goal", %{"goal" => params}, socket) do
+    {:noreply,
+     socket
+     |> assign(:goal_form, to_form(Goal.changeset(%Goal{}, params)))
+     |> assign(:custom_suggestions, Profiles.suggest_targets(goal_text(params)))}
   end
 
   def handle_event("apply_minutes", %{"minutes" => minutes}, socket) do
@@ -132,11 +234,6 @@ defmodule SkillPathWeb.ProfileLive.Show do
     socket |> put_skill(%{skill_id: skill_id, level: level}) |> noreply()
   end
 
-  def handle_event("remove_skill", %{"id" => skill_id}, socket) do
-    :ok = Profiles.remove_skill(socket.assigns.profile, String.to_integer(skill_id))
-    {:noreply, load_profile(socket, socket.assigns.profile.id)}
-  end
-
   def handle_event("add_template_goal", %{"template" => ""}, socket), do: {:noreply, socket}
 
   def handle_event("add_template_goal", %{"template" => key}, socket) do
@@ -148,22 +245,30 @@ defmodule SkillPathWeb.ProfileLive.Show do
   end
 
   def handle_event("add_custom_goal", %{"goal" => params}, socket) do
-    case Profiles.create_goal(socket.assigns.profile, params) do
-      {:ok, _goal} ->
+    targets =
+      params
+      |> goal_text()
+      |> Profiles.suggest_targets()
+      |> Enum.map(&%{"skill_id" => &1.skill_id, "level" => Atom.to_string(&1.level)})
+
+    case Profiles.create_goal(socket.assigns.profile, Map.put(params, "targets", targets)) do
+      {:ok, goal} ->
+        message =
+          if targets == [],
+            do: "Goal added. Add its target skills below.",
+            else: "Goal added with #{length(targets)} target skills from your words. Check them below."
+
         {:noreply,
          socket
          |> assign(:goal_form, to_form(Goal.changeset(%Goal{}, %{kind: :role})))
-         |> load_profile(socket.assigns.profile.id)}
+         |> assign(:custom_suggestions, [])
+         |> put_flash(:info, message)
+         |> load_profile(socket.assigns.profile.id)
+         |> open_goal_editor(goal)}
 
       {:error, changeset} ->
         {:noreply, assign(socket, :goal_form, to_form(changeset))}
     end
-  end
-
-  def handle_event("exclude_gap", %{"id" => skill_id}, socket) do
-    socket.assigns.profile
-    |> Profiles.exclude_gap_skill(String.to_integer(skill_id))
-    |> after_gap_edit(socket)
   end
 
   def handle_event("restore_gap", %{"id" => skill_id}, socket) do
@@ -204,11 +309,205 @@ defmodule SkillPathWeb.ProfileLive.Show do
     end
   end
 
-  def handle_event("delete_goal", %{"id" => goal_id}, socket) do
-    goal = Profiles.get_goal!(socket.assigns.profile, String.to_integer(goal_id))
-    {:ok, _} = Profiles.delete_goal(goal)
-    {:noreply, load_profile(socket, socket.assigns.profile.id)}
+  defp toggle(set, id), do: if(MapSet.member?(set, id), do: MapSet.delete(set, id), else: MapSet.put(set, id))
+
+  defp selectable_ids(socket, "skills"), do: Enum.map(socket.assigns.profile.skills, & &1.skill_id)
+  defp selectable_ids(socket, "gaps"), do: Enum.map(socket.assigns.gaps.gaps, & &1.skill.id)
+  defp selectable_ids(socket, "goals"), do: Enum.map(socket.assigns.profile.goals, & &1.id)
+
+  # Ids from the client, kept only if they are on this page.
+  defp chosen_ids(socket, list, %{"id" => id}), do: chosen_ids(socket, list, [id])
+
+  defp chosen_ids(socket, list, ids) when is_list(ids) do
+    allowed = MapSet.new(selectable_ids(socket, list))
+
+    for id <- ids, {int, ""} <- [Integer.parse(to_string(id))], MapSet.member?(allowed, int), uniq: true, do: int
   end
+
+  defp checked_ids(socket, list), do: chosen_ids(socket, list, MapSet.to_list(socket.assigns.checked[list]))
+
+  defp confirm_request("remove_skill", params, socket),
+    do: remove_skills_request(chosen_ids(socket, "skills", params), socket)
+
+  defp confirm_request("remove_skills", _params, socket), do: remove_skills_request(checked_ids(socket, "skills"), socket)
+
+  defp confirm_request("exclude_gap", params, socket),
+    do: exclude_gaps_request(chosen_ids(socket, "gaps", params), socket)
+
+  defp confirm_request("exclude_gaps", _params, socket), do: exclude_gaps_request(checked_ids(socket, "gaps"), socket)
+
+  defp confirm_request("delete_goal", params, socket),
+    do: delete_goals_request(chosen_ids(socket, "goals", params), socket)
+
+  defp confirm_request("delete_goals", _params, socket), do: delete_goals_request(checked_ids(socket, "goals"), socket)
+
+  defp confirm_request("remove_goal_target", %{"id" => id}, socket) do
+    with %Goal{} = goal <- editing_goal(socket),
+         {skill_id, ""} <- Integer.parse(id),
+         true <- Enum.any?(goal.targets, &(&1.skill_id == skill_id)) do
+      %{
+        title: "Remove this target skill?",
+        body: "It leaves the goal \"#{goal.title}\", so gaps and plans no longer include it for this goal.",
+        items: [socket.assigns.skill_names[skill_id]],
+        confirm_label: "Remove",
+        run: {:remove_goal_target, goal, skill_id}
+      }
+    else
+      _invalid -> nil
+    end
+  end
+
+  defp confirm_request("switch_path", %{"strategy" => strategy}, socket) do
+    strategy = parse_strategy(strategy, socket.assigns.preview.recommendation.strategy)
+
+    %{
+      title: "Switch to #{PathComponents.strategy_name(strategy)}?",
+      body: "Your current path is archived and the new one starts today. Archived paths are kept.",
+      items: [],
+      confirm_label: "Switch path",
+      run: {:start_path, strategy}
+    }
+  end
+
+  defp confirm_request(_action, _params, _socket), do: nil
+
+  defp remove_skills_request([], _socket), do: nil
+
+  defp remove_skills_request(ids, socket) do
+    names = for ps <- socket.assigns.profile.skills, ps.skill_id in ids, do: ps.skill.name
+
+    %{
+      title: count_title("Remove", ids, "skill", "from your profile?"),
+      body: "Gap analysis and plans update straight away. You can add a skill again at any time.",
+      items: names,
+      confirm_label: "Remove",
+      run: {:remove_skills, ids}
+    }
+  end
+
+  defp exclude_gaps_request([], _socket), do: nil
+
+  defp exclude_gaps_request(ids, socket) do
+    names = for gap <- socket.assigns.gaps.gaps, gap.skill.id in ids, do: gap.skill.name
+
+    %{
+      title: count_title("Remove", ids, "skill", "from your gaps?"),
+      body: "They stay out of your plans even if a goal needs them. You can restore them below the table.",
+      items: names,
+      confirm_label: "Remove from gaps",
+      run: {:exclude_gaps, ids}
+    }
+  end
+
+  defp delete_goals_request([], _socket), do: nil
+
+  defp delete_goals_request(ids, socket) do
+    names = for goal <- socket.assigns.profile.goals, goal.id in ids, do: goal.title
+
+    %{
+      title: count_title("Delete", ids, "goal", "?"),
+      body:
+        if(length(ids) == 1, do: "Its", else: "Their") <>
+          " target skills leave your combined goal. This cannot be undone.",
+      items: names,
+      confirm_label: "Delete",
+      run: {:delete_goals, ids}
+    }
+  end
+
+  defp count_title(verb, [_one], noun, rest), do: String.replace("#{verb} this #{noun} #{rest}", " ?", "?")
+  defp count_title(verb, ids, noun, rest), do: String.replace("#{verb} #{length(ids)} #{noun}s #{rest}", " ?", "?")
+
+  defp run_confirmed({:remove_skills, ids}, socket) do
+    :ok = Profiles.remove_skills(socket.assigns.profile, ids)
+    done(socket, "skills", "Removed #{plural(ids, "skill")}.")
+  end
+
+  defp run_confirmed({:exclude_gaps, ids}, socket) do
+    {:ok, _profile} = Profiles.exclude_gap_skills(socket.assigns.profile, ids)
+    done(socket, "gaps", "Removed #{plural(ids, "skill")} from your gaps.")
+  end
+
+  defp run_confirmed({:delete_goals, ids}, socket) do
+    count = Profiles.delete_goals(socket.assigns.profile, ids)
+
+    socket
+    |> then(&if(&1.assigns.editing_goal_id in ids, do: close_goal_editor(&1), else: &1))
+    |> done("goals", "Deleted #{plural(List.duplicate(nil, count), "goal")}.")
+  end
+
+  defp run_confirmed({:remove_goal_target, goal, skill_id}, socket) do
+    {:ok, _goal} = Profiles.remove_goal_target(goal, skill_id)
+    load_profile(socket, socket.assigns.profile.id)
+  end
+
+  defp run_confirmed({:start_path, strategy}, socket) do
+    {:noreply, socket} = handle_event("start_path", %{"strategy" => Atom.to_string(strategy)}, socket)
+    socket
+  end
+
+  defp done(socket, list, message) do
+    socket
+    |> update(:checked, &Map.put(&1, list, MapSet.new()))
+    |> put_flash(:info, message)
+    |> load_profile(socket.assigns.profile.id)
+  end
+
+  defp plural([_one], noun), do: "1 #{noun}"
+  defp plural(items, noun), do: "#{length(items)} #{noun}s"
+
+  defp find_goal(socket, goal_id) do
+    case Integer.parse(to_string(goal_id)) do
+      {id, ""} -> Enum.find(socket.assigns.profile.goals, &(&1.id == id))
+      _invalid -> nil
+    end
+  end
+
+  defp editing_goal(socket), do: find_goal(socket, socket.assigns.editing_goal_id)
+
+  defp open_goal_editor(socket, goal) do
+    socket
+    |> assign(:editing_goal_id, goal.id)
+    |> assign(:goal_edit_form, to_form(Goal.changeset(goal, %{}), id: "goal-edit"))
+    |> assign_goal_suggestions()
+  end
+
+  defp close_goal_editor(socket) do
+    socket
+    |> assign(:editing_goal_id, nil)
+    |> assign(:goal_edit_form, nil)
+    |> assign(:goal_suggestions, [])
+  end
+
+  defp assign_goal_suggestions(socket) do
+    case editing_goal(socket) do
+      nil ->
+        close_goal_editor(socket)
+
+      goal ->
+        taken = MapSet.new(goal.targets, & &1.skill_id)
+        text = goal_text(%{"title" => goal.title, "description" => goal.description})
+
+        assign(
+          socket,
+          :goal_suggestions,
+          Enum.reject(Profiles.suggest_targets(text), &MapSet.member?(taken, &1.skill_id))
+        )
+    end
+  end
+
+  defp put_goal_target(socket, skill_id, level) do
+    with %Goal{} = goal <- editing_goal(socket),
+         {skill_id, ""} <- Integer.parse(skill_id),
+         true <- Map.has_key?(socket.assigns.skill_names, skill_id) do
+      {:ok, _goal} = Profiles.put_goal_target(goal, skill_id, level)
+      {:noreply, load_profile(socket, socket.assigns.profile.id)}
+    else
+      _invalid -> {:noreply, socket}
+    end
+  end
+
+  defp goal_text(params), do: Enum.join([params["title"] || "", params["description"] || ""], ". ")
 
   defp after_gap_edit({:ok, profile}, socket), do: {:noreply, load_profile(socket, profile.id)}
 
@@ -248,9 +547,10 @@ defmodule SkillPathWeb.ProfileLive.Show do
     |> assign(:plan_goal, plan_goal)
     |> assign_gaps_and_plans(profile)
     |> assign(:excluded_skills, Enum.flat_map(profile.excluded_skill_ids, &List.wrap(socket.assigns.tree.skills[&1])))
-    |> assign(:labels, PlanGoal.labels(plan_goal))
+    |> assign(:labels, PlanGoal.goal_info(plan_goal))
     |> assign_gap_context()
     |> assign_stats()
+    |> assign_goal_suggestions()
     |> assign(:basics_form, to_form(Profiles.change_profile(profile)))
     |> assign(:preferences_form, to_form(Profiles.change_profile(profile)))
   end
@@ -355,6 +655,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
             results={@skill_results}
             new_level={@new_level}
             exact_match?={@exact_match?}
+            checked={@checked["skills"]}
           />
         </div>
         <div class="space-y-4 lg:col-span-2">
@@ -376,6 +677,12 @@ defmodule SkillPathWeb.ProfileLive.Show do
             plan_goal={@plan_goal}
             skill_names={@skill_names}
             goal_form={@goal_form}
+            checked={@checked["goals"]}
+            editing_goal_id={@editing_goal_id}
+            goal_edit_form={@goal_edit_form}
+            goal_suggestions={@goal_suggestions}
+            custom_suggestions={@custom_suggestions}
+            catalog_names={Enum.map(@catalog, & &1.name)}
           />
         </div>
         <div class="space-y-4 lg:col-span-2">
@@ -395,6 +702,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
           result={@gaps}
           groups={@gap_groups}
           labels={@labels}
+          checked={@checked["gaps"]}
           excluded={@excluded_skills}
           skill_names={Enum.map(@catalog, & &1.name)}
           has_targets?={@plan_goal.targets != [] or @profile.extra_targets != []}
@@ -435,6 +743,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
           profile={@profile}
         />
       </div>
+      <.confirm_modal confirm={@confirm} />
     </Layouts.app>
     """
   end

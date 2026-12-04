@@ -118,10 +118,10 @@ defmodule SkillPathWeb.PathComponents do
             <button
               type="button"
               class="btn btn-sm btn-primary"
-              phx-click="start_path"
+              phx-click={if @has_active?, do: "ask_confirm", else: "start_path"}
+              phx-value-action="switch_path"
               phx-value-strategy={@plan.strategy}
               id="start-path"
-              data-confirm={@has_active? && "Switch paths? Your current path will be archived."}
             >
               {if @has_active?, do: "Switch to this path", else: "Start this path"}
             </button>
@@ -283,7 +283,7 @@ defmodule SkillPathWeb.PathComponents do
             ]}>
               {if step.kind == :project, do: "build", else: "learn"}
             </span>
-            <span :for={goal_id <- step.serves} class="badge badge-xs badge-primary">{@labels[goal_id]}</span>
+            <.goal_badge :for={goal_id <- step.serves} info={@labels[goal_id]} />
           </div>
           <p class="text-xs text-base-content/80">
             {duration_text(step.minutes)} · {sessions(step.minutes, @minutes_per_day)}
