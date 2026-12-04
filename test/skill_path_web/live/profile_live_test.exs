@@ -68,5 +68,26 @@ defmodule SkillPathWeb.ProfileLiveTest do
 
       assert %{depth: 90, weak_spots: ["testing"], notes: "fast"} = Profiles.get_profile!(profile.id).preferences
     end
+
+    test "gap analysis: shows gaps, removes one, restores it and adds a skill by alias", %{view: view} do
+      view |> form("#template-goal-form", template: "devops") |> render_submit()
+      assert has_element?(view, "#gap-table", "Kubernetes")
+
+      kubernetes = Catalog.match_name(Catalog.list_skills(), "Kubernetes")
+      view |> element("#gap-#{kubernetes.id} button") |> render_click()
+      refute has_element?(view, "#gap-table", "Kubernetes")
+      assert has_element?(view, "#excluded-list", "Kubernetes")
+
+      view |> element("#excluded-list button", "Kubernetes") |> render_click()
+      assert has_element?(view, "#gap-table", "Kubernetes")
+
+      view |> form("#add-gap-form", name: "postgres", level: "advanced") |> render_submit()
+      assert has_element?(view, "#gap-table", "PostgreSQL")
+      assert has_element?(view, "#gap-table", "added by you")
+    end
+
+    test "gap analysis: an unknown skill name shows an error", %{view: view} do
+      assert view |> form("#add-gap-form", name: "COBOL", level: "beginner") |> render_submit() =~ "No skill named"
+    end
   end
 end

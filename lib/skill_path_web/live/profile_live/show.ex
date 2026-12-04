@@ -5,18 +5,22 @@ defmodule SkillPathWeb.ProfileLive.Show do
   """
   use SkillPathWeb, :live_view
 
+  import SkillPathWeb.GapComponents
   import SkillPathWeb.ProfileComponents
 
   alias SkillPath.Catalog
+  alias SkillPath.Catalog.Tree
+  alias SkillPath.Planning
   alias SkillPath.Profiles
   alias SkillPath.Profiles.Goal
   alias SkillPath.Profiles.Level
+  alias SkillPath.Profiles.PlanGoal
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
     {:ok,
      socket
-     |> assign(:catalog, Catalog.list_skills())
+     |> assign_catalog()
      |> assign(:skill_query, "")
      |> assign(:skill_results, [])
      |> assign(:exact_match?, false)
@@ -81,7 +85,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
     case Catalog.create_custom_skill(%{name: socket.assigns.skill_query}) do
       {:ok, skill} ->
         socket
-        |> assign(:catalog, Catalog.list_skills())
+        |> assign_catalog()
         |> put_skill(%{skill_id: skill.id, level: socket.assigns.new_level})
         |> noreply()
 
@@ -122,10 +126,50 @@ defmodule SkillPathWeb.ProfileLive.Show do
     end
   end
 
+  def handle_event("exclude_gap", %{"id" => skill_id}, socket) do
+    socket.assigns.profile
+    |> Profiles.exclude_gap_skill(String.to_integer(skill_id))
+    |> after_gap_edit(socket)
+  end
+
+  def handle_event("restore_gap", %{"id" => skill_id}, socket) do
+    socket.assigns.profile
+    |> Profiles.restore_gap_skill(String.to_integer(skill_id))
+    |> after_gap_edit(socket)
+  end
+
+  def handle_event("add_gap", %{"name" => name, "level" => level}, socket) do
+    case Catalog.match_name(socket.assigns.catalog, name) do
+      nil ->
+        {:noreply,
+         put_flash(socket, :error, "No skill named \"#{String.slice(name, 0, 60)}\". Add it under Current skills first.")}
+
+      skill ->
+        socket.assigns.profile
+        |> Profiles.include_gap_skill(skill.id, parse_level(level))
+        |> after_gap_edit(socket)
+    end
+  end
+
   def handle_event("delete_goal", %{"id" => goal_id}, socket) do
     goal = Profiles.get_goal!(socket.assigns.profile, String.to_integer(goal_id))
     {:ok, _} = Profiles.delete_goal(goal)
     {:noreply, load_profile(socket, socket.assigns.profile.id)}
+  end
+
+  defp after_gap_edit({:ok, profile}, socket), do: {:noreply, load_profile(socket, profile.id)}
+
+  defp after_gap_edit({:error, changeset}, socket) do
+    {:noreply, put_flash(socket, :error, "Could not update the gap list: #{error_text(changeset)}")}
+  end
+
+  defp assign_catalog(socket) do
+    catalog = Catalog.list_skills()
+
+    socket
+    |> assign(:catalog, catalog)
+    |> assign(:tree, Tree.new(catalog))
+    |> assign(:skill_names, Map.new(catalog, &{&1.id, &1.name}))
   end
 
   defp put_skill(socket, attrs) do
@@ -149,7 +193,8 @@ defmodule SkillPathWeb.ProfileLive.Show do
     |> assign(:page_title, profile.name)
     |> assign(:profile, profile)
     |> assign(:plan_goal, plan_goal)
-    |> assign(:skill_names, Map.new(socket.assigns.catalog, &{&1.id, &1.name}))
+    |> assign(:gaps, Planning.gap_analysis(profile, socket.assigns.tree))
+    |> assign(:excluded_skills, Enum.flat_map(profile.excluded_skill_ids, &List.wrap(socket.assigns.tree.skills[&1])))
     |> assign(:basics_form, to_form(Profiles.change_profile(profile)))
     |> assign(:preferences_form, to_form(Profiles.change_profile(profile)))
   end
@@ -194,6 +239,14 @@ defmodule SkillPathWeb.ProfileLive.Show do
           <.plan_goal_card plan_goal={@plan_goal} skill_names={@skill_names} />
         </div>
       </div>
+
+      <.gaps_card
+        result={@gaps}
+        labels={PlanGoal.labels(@plan_goal)}
+        excluded={@excluded_skills}
+        skill_names={Enum.map(@catalog, & &1.name)}
+        has_targets?={@plan_goal.targets != [] or @profile.extra_targets != []}
+      />
     </Layouts.app>
     """
   end

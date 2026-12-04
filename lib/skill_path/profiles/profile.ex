@@ -6,6 +6,7 @@ defmodule SkillPath.Profiles.Profile do
 
   alias SkillPath.Profiles.Goal
   alias SkillPath.Profiles.HomeStacks
+  alias SkillPath.Profiles.Level
   alias SkillPath.Profiles.Preferences
   alias SkillPath.Profiles.ProfileSkill
 
@@ -18,12 +19,26 @@ defmodule SkillPath.Profiles.Profile do
     field :minutes_per_day, :integer, default: 20
     field :days_per_week, :integer, default: 5
     field :deadline, :date
+    field :excluded_skill_ids, {:array, :integer}, default: []
+
+    embeds_many :extra_targets, ExtraTarget, on_replace: :delete, primary_key: false do
+      field :skill_id, :integer
+      field :level, Ecto.Enum, values: Level.mappings()
+    end
 
     embeds_one :preferences, Preferences, on_replace: :update, defaults_to_struct: true
     has_many :skills, ProfileSkill
     has_many :goals, Goal, preload_order: [asc: :inserted_at, asc: :id]
 
     timestamps(type: :utc_datetime)
+  end
+
+  @doc "Changeset for the learner's edits to the gap list."
+  @spec gap_overrides_changeset(t(), [pos_integer()], [map()]) :: Ecto.Changeset.t()
+  def gap_overrides_changeset(profile, excluded_skill_ids, extra_targets) do
+    profile
+    |> change(excluded_skill_ids: excluded_skill_ids |> Enum.uniq() |> Enum.sort())
+    |> put_embed(:extra_targets, Enum.uniq_by(extra_targets, & &1.skill_id))
   end
 
   @doc "Learning time per week, in minutes."

@@ -29,7 +29,7 @@ Updated with every feature commit. Full plan: [`docs/plan.md`](docs/plan.md).
 | 1. Skill profile: profiles, several home stacks, daily minutes and days per week, skills with levels (search by name or alias, add custom skills) | Done (manual entry) |
 | 1. Onboarding imports (CSV, CV, GitHub, review screen) | Not started |
 | Preferences ("what matters to you") and up to 3 goals merged into one combined goal | Done (rule-based; AI reading of free text not started) |
-| 2. Gap analysis | Not started |
+| 2. Gap analysis: missing and below-level skills, implied parent levels, home-stack credit, foundational prerequisites, transfer from sibling skills; remove, restore or add skills | Done (rule-based) |
 | 3. Learning path (three strategies) | Not started |
 | 4. Progress check and drift detection | Not started |
 | 5. Agent feature (retries, routing, fallback) | Not started |

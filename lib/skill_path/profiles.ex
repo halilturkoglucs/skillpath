@@ -135,5 +135,39 @@ defmodule SkillPath.Profiles do
   @spec plan_goal(Profile.t()) :: PlanGoal.t()
   def plan_goal(%Profile{goals: goals}) when is_list(goals), do: PlanGoal.merge(goals)
 
+  ## Gap list edits
+
+  @doc "Removes a skill from the gap list. It stays out even if a goal needs it."
+  @spec exclude_gap_skill(Profile.t(), pos_integer()) :: {:ok, Profile.t()} | {:error, Ecto.Changeset.t()}
+  def exclude_gap_skill(%Profile{} = profile, skill_id) do
+    update_gap_overrides(
+      profile,
+      [skill_id | profile.excluded_skill_ids],
+      Enum.reject(profile.extra_targets, &(&1.skill_id == skill_id))
+    )
+  end
+
+  @doc "Adds a skill to learn on top of the goals, or puts a removed one back."
+  @spec include_gap_skill(Profile.t(), pos_integer(), SkillPath.Profiles.Level.t()) ::
+          {:ok, Profile.t()} | {:error, Ecto.Changeset.t()}
+  def include_gap_skill(%Profile{} = profile, skill_id, level) do
+    extra = Enum.reject(profile.extra_targets, &(&1.skill_id == skill_id)) ++ [%{skill_id: skill_id, level: level}]
+    update_gap_overrides(profile, List.delete(profile.excluded_skill_ids, skill_id), extra)
+  end
+
+  @doc "Puts a removed skill back without adding it as an extra target."
+  @spec restore_gap_skill(Profile.t(), pos_integer()) :: {:ok, Profile.t()} | {:error, Ecto.Changeset.t()}
+  def restore_gap_skill(%Profile{} = profile, skill_id) do
+    update_gap_overrides(profile, List.delete(profile.excluded_skill_ids, skill_id), profile.extra_targets)
+  end
+
+  defp update_gap_overrides(profile, excluded, extra) do
+    extra = Enum.map(extra, &Map.take(&1, [:skill_id, :level]))
+
+    profile
+    |> Profile.gap_overrides_changeset(excluded, extra)
+    |> Repo.update()
+  end
+
   defp goal_count(profile_id), do: Repo.aggregate(from(g in Goal, where: g.profile_id == ^profile_id), :count)
 end
