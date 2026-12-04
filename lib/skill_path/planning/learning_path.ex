@@ -8,6 +8,7 @@ defmodule SkillPath.Planning.LearningPath do
 
   import Ecto.Changeset
 
+  alias SkillPath.Planning.PathRevision
   alias SkillPath.Planning.PathStep
   alias SkillPath.Profiles.Profile
 
@@ -23,6 +24,7 @@ defmodule SkillPath.Planning.LearningPath do
 
     belongs_to :profile, Profile
     has_many :steps, PathStep, preload_order: [asc: :position]
+    has_many :revisions, PathRevision, preload_order: [desc: :id]
 
     timestamps(type: :utc_datetime)
   end
@@ -34,5 +36,16 @@ defmodule SkillPath.Planning.LearningPath do
     |> cast(attrs, [:strategy, :status, :reason, :minutes_per_day, :days_per_week, :started_on])
     |> cast_assoc(:steps, with: &PathStep.changeset/2)
     |> validate_required([:strategy, :minutes_per_day, :days_per_week, :started_on])
+  end
+
+  @doc "Changes the date the learner started, never into the future."
+  @spec start_date_changeset(t(), Date.t() | String.t(), Date.t()) :: Ecto.Changeset.t()
+  def start_date_changeset(path, started_on, today) do
+    path
+    |> cast(%{started_on: started_on}, [:started_on])
+    |> validate_required([:started_on])
+    |> validate_change(:started_on, fn :started_on, date ->
+      if Date.after?(date, today), do: [started_on: "can't be in the future"], else: []
+    end)
   end
 end

@@ -118,10 +118,12 @@ defmodule SkillPathWeb.ProfileComponents do
     """
   end
 
+  defp finish_label({:complete, _date}), do: "Path"
   defp finish_label({:path, _date}), do: "Path finishes"
   defp finish_label({:estimate, _date}), do: "Could finish"
   defp finish_label(nil), do: "Finish"
 
+  defp finish_value({:complete, _date}), do: "Complete"
   defp finish_value({_kind, date}), do: Calendar.strftime(date, "%b %Y")
   defp finish_value(nil), do: "—"
 

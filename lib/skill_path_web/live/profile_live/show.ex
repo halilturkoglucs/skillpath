@@ -12,6 +12,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
   alias SkillPath.Catalog
   alias SkillPath.Catalog.Tree
   alias SkillPath.Planning
+  alias SkillPath.Planning.PathDiff
   alias SkillPath.Profiles
   alias SkillPath.Profiles.Goal
   alias SkillPath.Profiles.Level
@@ -39,6 +40,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
      |> assign(:goal_edit_form, nil)
      |> assign(:goal_suggestions, [])
      |> assign(:custom_suggestions, [])
+     |> assign(:completing_step_id, nil)
      |> assign(:goal_form, to_form(Goal.changeset(%Goal{}, %{kind: :role})))
      |> load_profile(id)}
   end
@@ -153,6 +155,62 @@ defmodule SkillPathWeb.ProfileLive.Show do
      socket
      |> assign(:goal_form, to_form(Goal.changeset(%Goal{}, params)))
      |> assign(:custom_suggestions, Profiles.suggest_targets(goal_text(params)))}
+  end
+
+  ## Progress
+
+  def handle_event("open_complete", %{"id" => id}, socket) do
+    {:noreply, assign(socket, :completing_step_id, step_id(socket, id))}
+  end
+
+  def handle_event("cancel_complete", _params, socket), do: {:noreply, assign(socket, :completing_step_id, nil)}
+
+  def handle_event("complete_step", %{"step_id" => id, "minutes" => minutes}, socket) do
+    %{profile: profile, active_path: path} = socket.assigns
+
+    with step_id when is_integer(step_id) <- step_id(socket, id),
+         {:ok, step} <- Planning.complete_step(profile, path, step_id, parse_minutes(minutes)) do
+      {:noreply,
+       socket
+       |> assign(:completing_step_id, nil)
+       |> put_flash(:info, "Done: #{step.title}.#{next_text(socket, step)}")
+       |> load_profile(profile.id)}
+    else
+      _invalid -> {:noreply, put_flash(socket, :error, "Could not save that step. Minutes must be between 1 and 10,000.")}
+    end
+  end
+
+  def handle_event("know_step", %{"id" => id}, socket) do
+    %{profile: profile, active_path: path} = socket.assigns
+
+    with step_id when is_integer(step_id) <- step_id(socket, id),
+         {:ok, step} <- Planning.know_step(profile, path, step_id) do
+      {:noreply, socket |> put_flash(:info, "Marked as known: #{step.title}.") |> load_profile(profile.id)}
+    else
+      _invalid -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("reopen_step", %{"id" => id}, socket) do
+    with step_id when is_integer(step_id) <- step_id(socket, id),
+         {:ok, _step} <- Planning.reopen_step(socket.assigns.active_path, step_id) do
+      {:noreply, load_profile(socket, socket.assigns.profile.id)}
+    else
+      _invalid -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("set_start_date", %{"started_on" => date}, socket) do
+    case socket.assigns.active_path && Planning.set_start_date(socket.assigns.active_path, date) do
+      {:ok, _path} ->
+        {:noreply, socket |> put_flash(:info, "Start date updated.") |> load_profile(socket.assigns.profile.id)}
+
+      {:error, changeset} ->
+        {:noreply, put_flash(socket, :error, "Start date #{error_text(changeset)}")}
+
+      nil ->
+        {:noreply, socket}
+    end
   end
 
   def handle_event("apply_minutes", %{"minutes" => minutes}, socket) do
@@ -309,6 +367,34 @@ defmodule SkillPathWeb.ProfileLive.Show do
     end
   end
 
+  # A step id from the client, only if it is a step of the active path.
+  defp step_id(%{assigns: %{active_path: nil}}, _id), do: nil
+
+  defp step_id(socket, id) do
+    with {int, ""} <- Integer.parse(to_string(id)),
+         true <- Enum.any?(socket.assigns.active_path.steps, &(&1.id == int)) do
+      int
+    else
+      _invalid -> nil
+    end
+  end
+
+  defp parse_minutes(""), do: nil
+
+  defp parse_minutes(value) do
+    case Integer.parse(value) do
+      {minutes, ""} -> minutes
+      _invalid -> -1
+    end
+  end
+
+  defp next_text(socket, done_step) do
+    case Enum.find(socket.assigns.active_path.steps, &(&1.status == :todo and &1.id != done_step.id)) do
+      nil -> " That was the last step."
+      next -> " Next: #{next.title}."
+    end
+  end
+
   defp toggle(set, id), do: if(MapSet.member?(set, id), do: MapSet.delete(set, id), else: MapSet.put(set, id))
 
   defp selectable_ids(socket, "skills"), do: Enum.map(socket.assigns.profile.skills, & &1.skill_id)
@@ -367,6 +453,22 @@ defmodule SkillPathWeb.ProfileLive.Show do
       confirm_label: "Switch path",
       run: {:start_path, strategy}
     }
+  end
+
+  defp confirm_request("replan", _params, %{assigns: %{changes: %{diff: diff}}}) do
+    if PathDiff.empty?(diff) do
+      nil
+    else
+      %{
+        title: "Update your path?",
+        body:
+          "Finished steps stay. Steps left to do are replaced: #{length(diff.added)} added, " <>
+            "#{length(diff.removed)} no longer needed.",
+        items: Enum.map(diff.added, &"+ #{&1.title}") ++ Enum.map(diff.removed, &"− #{&1.title}"),
+        confirm_label: "Update path",
+        run: :replan
+      }
+    end
   end
 
   defp confirm_request(_action, _params, _socket), do: nil
@@ -439,6 +541,12 @@ defmodule SkillPathWeb.ProfileLive.Show do
   defp run_confirmed({:remove_goal_target, goal, skill_id}, socket) do
     {:ok, _goal} = Profiles.remove_goal_target(goal, skill_id)
     load_profile(socket, socket.assigns.profile.id)
+  end
+
+  defp run_confirmed(:replan, socket) do
+    %{active_path: path, profile: profile, changes: %{plan: plan, diff: diff}} = socket.assigns
+    {:ok, _path} = Planning.replan(path, profile, plan, diff)
+    socket |> put_flash(:info, "Path updated. Finished steps kept.") |> load_profile(profile.id)
   end
 
   defp run_confirmed({:start_path, strategy}, socket) do
@@ -565,7 +673,8 @@ defmodule SkillPathWeb.ProfileLive.Show do
     |> assign(:gap_groups, Planning.Gaps.grouped(gaps, socket.assigns.tree))
     |> assign(:preview, preview)
     |> assign(:active_path, active_path)
-    |> assign(:path_schedule, active_path && Planning.path_schedule(active_path, profile))
+    |> assign(:progress, active_path && Planning.progress(active_path, profile))
+    |> assign(:changes, active_path && Planning.path_changes(active_path, profile, gaps, socket.assigns.tree))
     |> assign(:step_positions, step_positions(active_path))
     |> update(:selected_strategy, &(&1 || preview.recommendation.strategy))
   end
@@ -579,12 +688,13 @@ defmodule SkillPathWeb.ProfileLive.Show do
 
   # Header numbers: skills, goals, gaps and when the learner finishes.
   defp assign_stats(socket) do
-    %{profile: profile, gaps: gaps, preview: preview, path_schedule: schedule} = socket.assigns
+    %{profile: profile, gaps: gaps, preview: preview, progress: progress} = socket.assigns
     recommended = Enum.find(preview.plans, &(&1.strategy == preview.recommendation.strategy))
 
     finish =
       cond do
-        schedule -> {:path, schedule.finish_date}
+        progress && progress.finish_date -> {:path, progress.finish_date}
+        progress -> {:complete, Date.utc_today()}
         gaps.gaps != [] -> {:estimate, recommended.finish_date}
         true -> nil
       end
@@ -726,13 +836,33 @@ defmodule SkillPathWeb.ProfileLive.Show do
         <.active_path_card
           :if={@active_path}
           path={@active_path}
-          schedule={@path_schedule}
+          progress={@progress}
+          changes={@changes}
+          completing={@completing_step_id}
           minutes_per_day={@profile.minutes_per_day}
           labels={@labels}
-          skill_names={@skill_names}
         />
+        <details
+          :if={@active_path && @gaps.gaps != []}
+          class="collapse collapse-arrow border border-base-300"
+          id="switch-plans"
+        >
+          <summary class="collapse-title text-sm font-medium">Compare or switch plans</summary>
+          <div class="collapse-content">
+            <.plans_card
+              preview={@preview}
+              selected={@selected_strategy}
+              minutes_per_day={@profile.minutes_per_day}
+              deadline={@profile.deadline}
+              labels={@labels}
+              skill_names={@skill_names}
+              has_active?={true}
+              profile={@profile}
+            />
+          </div>
+        </details>
         <.plans_card
-          :if={@gaps.gaps != []}
+          :if={is_nil(@active_path) and @gaps.gaps != []}
           preview={@preview}
           selected={@selected_strategy}
           minutes_per_day={@profile.minutes_per_day}

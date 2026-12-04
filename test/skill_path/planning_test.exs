@@ -3,6 +3,7 @@ defmodule SkillPath.PlanningTest do
 
   alias SkillPath.Catalog
   alias SkillPath.Planning
+  alias SkillPath.Planning.PathDiff
   alias SkillPath.Profiles
 
   setup do
@@ -73,12 +74,69 @@ defmodule SkillPath.PlanningTest do
       %{plans: [fastest | _]} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree)
       {:ok, path} = Planning.start_path(profile, fastest)
 
-      slow = Planning.path_schedule(path, %{profile | minutes_per_day: 20}, ~D[2026-12-07])
-      fast = Planning.path_schedule(path, %{profile | minutes_per_day: 60}, ~D[2026-12-07])
+      slow = Planning.progress(path, %{profile | minutes_per_day: 20}, Date.utc_today())
+      fast = Planning.progress(path, %{profile | minutes_per_day: 60}, Date.utc_today())
 
       assert slow.remaining_minutes == fastest.total_minutes
-      assert fast.remaining_sessions < slow.remaining_sessions
       assert Date.before?(fast.finish_date, slow.finish_date)
+    end
+
+    test "completing a step credits its level; undo keeps the level; know counts without time", %{profile: profile} do
+      tree = Catalog.tree()
+      %{plans: [fastest | _]} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree)
+      {:ok, path} = Planning.start_path(profile, fastest)
+      [first, second | _] = path.steps
+
+      assert {:ok, %{status: :done, actual_minutes: 45}} = Planning.complete_step(profile, path, first.id, 45)
+      profile = Profiles.get_profile!(profile.id)
+      [skill_id] = first.skill_ids
+      assert %{source: :path} = Enum.find(profile.skills, &(&1.skill_id == skill_id))
+
+      path = Planning.active_path(profile)
+      assert {:ok, %{status: :skipped, actual_minutes: nil}} = Planning.know_step(profile, path, second.id)
+
+      path = Planning.active_path(profile)
+      assert Planning.progress(path, profile).finished == 2
+      assert {:ok, %{status: :todo}} = Planning.reopen_step(path, first.id)
+      assert {:error, :not_found} = Planning.complete_step(profile, path, -1, nil)
+    end
+
+    test "a step's actual minutes must be sensible", %{profile: profile} do
+      tree = Catalog.tree()
+      %{plans: [fastest | _]} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree)
+      {:ok, path} = Planning.start_path(profile, fastest)
+      assert {:error, %Ecto.Changeset{}} = Planning.complete_step(profile, path, hd(path.steps).id, -5)
+    end
+
+    test "the start date cannot be in the future", %{profile: profile} do
+      tree = Catalog.tree()
+      %{plans: [fastest | _]} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree)
+      {:ok, path} = Planning.start_path(profile, fastest, nil, ~D[2026-12-07])
+
+      assert {:ok, %{started_on: ~D[2026-11-01]}} = Planning.set_start_date(path, "2026-11-01", ~D[2026-12-07])
+      assert {:error, _} = Planning.set_start_date(path, "2027-01-01", ~D[2026-12-07])
+    end
+
+    test "re-plan after a goal change keeps finished steps and records a revision", %{profile: profile} do
+      tree = Catalog.tree()
+      %{plans: [fastest | _]} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree)
+      {:ok, path} = Planning.start_path(profile, fastest)
+      {:ok, done} = Planning.complete_step(profile, path, hd(path.steps).id, nil)
+
+      {:ok, _goal} = Profiles.create_goal_from_template(profile, "rust_systems")
+      profile = Profiles.get_profile!(profile.id)
+      path = Planning.active_path(profile)
+      %{diff: diff, plan: plan} = Planning.path_changes(path, profile, Planning.gap_analysis(profile, tree), tree)
+
+      assert diff.added != []
+      assert {:ok, path} = Planning.replan(path, profile, plan, diff)
+      assert Enum.find(path.steps, &(&1.id == done.id)).status == :done
+      assert [%{summary: summary}] = path.revisions
+      assert summary =~ "added"
+      assert path.steps |> Enum.map(& &1.position) |> Enum.uniq() |> length() == length(path.steps)
+
+      %{diff: after_diff} = Planning.path_changes(path, profile, Planning.gap_analysis(profile, tree), tree)
+      assert PathDiff.empty?(after_diff)
     end
   end
 end

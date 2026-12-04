@@ -1,0 +1,132 @@
+defmodule SkillPath.Planning.Progress do
+  @moduledoc """
+  Where the learner stands on a path, from its steps and the calendar. Pure.
+
+  * **Done and next:** steps done or already known, and the first step left.
+  * **Pace:** time the learner logged against the estimate for the same
+    steps. At 1.5 steps take half again as long, so what is left is scaled
+    the same way (kept between 0.5 and 2 so one odd step does not swing it).
+  * **Drift:** minutes finished compared with the minutes the schedule
+    expected since the start date. More than three sessions either way is
+    behind or ahead; anything closer is on track.
+  """
+  alias SkillPath.Planning.PathStep
+
+  @drift_sessions 3
+  @min_pace 0.5
+  @max_pace 2.0
+
+  defstruct [
+    :total,
+    :finished,
+    :next_step,
+    :done_minutes,
+    :remaining_minutes,
+    :pace,
+    :drift,
+    :finish_date,
+    :percent
+  ]
+
+  @type drift :: %{status: :not_started | :on_track | :behind | :ahead, sessions: integer(), message: String.t()}
+  @type t :: %__MODULE__{
+          total: non_neg_integer(),
+          finished: non_neg_integer(),
+          next_step: PathStep.t() | nil,
+          done_minutes: non_neg_integer(),
+          remaining_minutes: non_neg_integer(),
+          pace: float() | nil,
+          drift: drift(),
+          finish_date: Date.t() | nil,
+          percent: 0..100
+        }
+
+  @doc """
+  Progress for steps ordered by position, at the learner's current daily
+  minutes and days per week.
+  """
+  @spec summarize(
+          [PathStep.t()],
+          Date.t(),
+          %{:minutes_per_day => pos_integer(), :days_per_week => 1..7, optional(atom()) => any()},
+          Date.t()
+        ) :: t()
+  def summarize(steps, started_on, schedule, today) do
+    {finished, todo} = Enum.split_with(steps, &(&1.status in [:done, :skipped]))
+    done_minutes = sum_minutes(finished)
+    estimated_left = sum_minutes(todo)
+    pace = pace(finished)
+    remaining = round(estimated_left * (pace || 1.0))
+
+    %__MODULE__{
+      total: length(steps),
+      finished: length(finished),
+      next_step: List.first(todo),
+      done_minutes: done_minutes,
+      remaining_minutes: remaining,
+      pace: pace,
+      drift: drift(done_minutes, started_on, schedule, today, todo == []),
+      finish_date: if(todo != [], do: finish_date(remaining, schedule, today)),
+      percent: percent(done_minutes, done_minutes + estimated_left)
+    }
+  end
+
+  @doc "Learning days between two dates for a number of learning days a week."
+  @spec learning_days(Date.t(), Date.t(), 1..7) :: non_neg_integer()
+  def learning_days(from, to, days_per_week), do: max(0, floor(Date.diff(to, from) * days_per_week / 7))
+
+  defp sum_minutes(steps), do: steps |> Enum.map(& &1.minutes) |> Enum.sum()
+
+  # Only steps the learner did and timed count: "already knew it" says
+  # nothing about their speed.
+  defp pace(finished) do
+    timed = Enum.filter(finished, &(&1.status == :done and is_integer(&1.actual_minutes)))
+
+    case sum_minutes(timed) do
+      0 ->
+        nil
+
+      estimated ->
+        actual = timed |> Enum.map(& &1.actual_minutes) |> Enum.sum()
+        clamp(actual / estimated)
+    end
+  end
+
+  defp clamp(value) do
+    value |> max(@min_pace) |> min(@max_pace) |> Float.round(2)
+  end
+
+  defp drift(_done, _started_on, _schedule, _today, true = _all_done),
+    do: %{status: :on_track, sessions: 0, message: "Path complete. Well done."}
+
+  defp drift(done_minutes, started_on, schedule, today, _all_done) do
+    expected = learning_days(started_on, today, schedule.days_per_week) * schedule.minutes_per_day
+    sessions = round((done_minutes - expected) / schedule.minutes_per_day)
+
+    cond do
+      expected == 0 and done_minutes == 0 ->
+        %{status: :not_started, sessions: 0, message: "Your first session is today."}
+
+      sessions < -@drift_sessions ->
+        %{
+          status: :behind,
+          sessions: sessions,
+          message: "About #{-sessions} sessions behind your schedule. The finish date has moved; re-plan or add time."
+        }
+
+      sessions > @drift_sessions ->
+        %{status: :ahead, sessions: sessions, message: "About #{sessions} sessions ahead of your schedule."}
+
+      true ->
+        %{status: :on_track, sessions: sessions, message: "On track with your schedule."}
+    end
+  end
+
+  defp finish_date(remaining, schedule, today) do
+    sessions = ceil(remaining / schedule.minutes_per_day)
+    Date.add(today, ceil(sessions * 7 / schedule.days_per_week))
+  end
+
+  defp percent(_done, 0), do: 100
+  defp percent(done, total), do: floor(done * 100 / total)
+end

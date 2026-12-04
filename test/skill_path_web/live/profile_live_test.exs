@@ -181,6 +181,53 @@ defmodule SkillPathWeb.ProfileLiveTest do
       assert has_element?(view, "#path-stats", "Sessions of #{profile.minutes_per_day + 30} min")
     end
 
+    test "progress: done, already known, undo, drift and re-plan after a goal change", %{view: view, profile: profile} do
+      add_goal(view, "elixir_backend")
+      open_tab(view, "path")
+      view |> element("#start-path") |> render_click()
+      assert has_element?(view, "#drift", "Just started")
+
+      [first, second | _] = SkillPath.Planning.active_path(profile).steps
+      assert has_element?(view, "#next-step", first.title)
+
+      view |> element("#complete-#{first.id}") |> render_click()
+      view |> form("#complete-step-form", minutes: "90") |> render_submit()
+      assert has_element?(view, "#next-step", second.title)
+      assert has_element?(view, "#active-steps", "took 1 h 30 min")
+      assert has_element?(view, "#reopen-#{first.id}")
+
+      view |> element("#know-#{second.id}") |> render_click()
+      assert has_element?(view, "#active-steps", "Already known")
+      view |> element("#reopen-#{second.id}") |> render_click()
+      assert has_element?(view, "#know-#{second.id}")
+
+      # Started a month ago with one step done: behind schedule.
+      view |> form("#start-date-form", started_on: Date.to_iso8601(Date.add(Date.utc_today(), -30))) |> render_submit()
+      assert has_element?(view, "#drift[role=alert]", "behind")
+
+      # A new goal changes the gaps: the path offers to re-plan.
+      add_goal(view, "rust_systems")
+      open_tab(view, "path")
+      assert has_element?(view, "#path-changes", "new")
+      view |> element("#replan") |> render_click()
+      assert has_element?(view, "#confirm-modal", "Update your path?")
+      view |> element("#confirm-ok") |> render_click()
+      refute has_element?(view, "#path-changes")
+      assert has_element?(view, "#path-revisions", "Path changes (1)")
+      assert has_element?(view, "#reopen-#{first.id}")
+    end
+
+    test "progress: tampered step ids and minutes are refused", %{view: view} do
+      add_goal(view, "elixir_backend")
+      open_tab(view, "path")
+      view |> element("#start-path") |> render_click()
+
+      render_click(view, "know_step", %{"id" => "999999"})
+      assert render_submit(view, "complete_step", %{"step_id" => "999999", "minutes" => "10"}) =~ "Could not save"
+      assert render_click(view, "ask_confirm", %{"action" => "replan"}) =~ "Your path"
+      refute has_element?(view, "#confirm-modal")
+    end
+
     test "deletes ask first; cancel keeps the goal, confirm deletes it", %{view: view, profile: profile} do
       add_goal(view, "devops")
       [goal] = Profiles.get_profile!(profile.id).goals

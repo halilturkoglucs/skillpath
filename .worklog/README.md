@@ -6,30 +6,7 @@ Keep it short: a few lines per field is enough. Don't put your name or other per
 
 ## Linking decisions to your git history
 
-Every decision must be traceable in your commits. Follow these three rules:
-
-1. **Give each decision an ID**: `D1`, `D2`, `D3`, and so on, in the order you make them.
-2. **Log it when you make it.** Add the entry to this file in the same commit as the first code that carries the decision out, or in an earlier commit. Don't write the log at the end.
-3. **Tag every commit that carries the decision out** with a trailer on the last line of the commit message:
-
-   ```
-   Add retry wrapper for outbound HTTP calls
-
-   Decision: D4
-   ```
-
-   A commit that carries out more than one decision gets one trailer line per decision.
-
-Don't squash, rebase or force-push your history, because that removes the link between this log and your code.
-
-Check your links before you submit:
-
-```
-git log --grep="Decision: D4" --oneline
-git log --oneline -- .worklog/README.md
-```
-
-The first command should list the commits for that decision. The second should show this file growing over the five days, not appearing in one commit at the end.
+Each decision has an ID (D1, D2, …), is logged in or before the first commit that carries it out, and every such commit ends with a `Decision: Dn` trailer. Check with `git log --grep="Decision: D7" --oneline`.
 
 ## About your build
 
@@ -183,6 +160,15 @@ The first command should list the commits for that decision. The second should s
 - **Why:** testable without a browser, one code path for single and bulk. The AI version will read goals the matcher cannot.
 - **Agent's role:** I asked for confirmations, bulk actions, editing and pre-filled targets; the agent chose server-side state over `data-confirm` and the matching rules.
 - **Commits:** see `git log --grep="Decision: D12"`
+
+### D13. Progress: step check-off, drift from the schedule, re-plan with a diff
+
+- **When:** day 1 · **Area:** progress check (capability 4)
+- **Context:** the brief asks when a step is done, what comes next, and what happens if the path changes.
+- **Choice:** steps are marked done (with the time it took) or "already know it"; both raise the skill's level in the profile. Drift compares minutes done with minutes the schedule expected since the start date; pace (actual vs estimated time) rescales what is left. When goals, skills or gaps change, the path shows a diff (steps added, steps no longer needed) and re-plans on confirm, keeping finished steps; each re-plan is stored as a revision.
+- **Why:** rule-based and explainable; the AI later explains drift and proposes re-plans on top of the same numbers.
+- **Agent's role:** I asked for drift detection and path adjustment earlier; the agent chose the formulas and the revision log.
+- **Commits:** see `git log --grep="Decision: D13"`
 
 ## Anything else
 

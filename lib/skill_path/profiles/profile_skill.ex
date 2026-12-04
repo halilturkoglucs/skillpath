@@ -15,7 +15,7 @@ defmodule SkillPath.Profiles.ProfileSkill do
 
   @type t :: %__MODULE__{}
 
-  @sources [:manual, :csv, :cv, :github, :profile_export]
+  @sources [:manual, :csv, :cv, :github, :profile_export, :path]
 
   schema "profile_skills" do
     field :level, Ecto.Enum, values: Level.mappings()
