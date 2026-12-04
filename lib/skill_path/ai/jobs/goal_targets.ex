@@ -1,0 +1,84 @@
+defmodule SkillPath.AI.Jobs.GoalTargets do
+  @moduledoc """
+  The target skills a goal written in the learner's own words needs, from
+  the catalog only. The rule-based version finds skills the text names.
+  """
+  @behaviour SkillPath.AI.Job
+
+  alias SkillPath.AI.Cast
+  alias SkillPath.AI.Job
+  alias SkillPath.Profiles.TargetSuggester
+
+  @impl true
+  def name, do: "goal_targets"
+
+  @impl true
+  def complexity, do: :simple
+
+  @impl true
+  def system_prompt do
+    "You map a developer's learning goal to the skills it needs, choosing only from a given catalog.\n" <>
+      Job.data_rule()
+  end
+
+  @impl true
+  def prompt(input) do
+    """
+    Which catalog skills does this goal need, and at what level?
+    Goal:
+    #{Job.learner_text(input.text, 2_000)}
+
+    Catalog skills (use these exact names): #{Enum.map_join(input.skills, ", ", & &1.name)}
+    Levels: beginner, intermediate, advanced, expert.
+    Give 3 to 12 skills, the most important first, including ones the goal implies but does not name.
+    """
+  end
+
+  @impl true
+  def schema do
+    %{
+      "type" => "object",
+      "properties" => %{
+        "targets" => %{
+          "type" => "array",
+          "items" => %{
+            "type" => "object",
+            "properties" => %{
+              "skill" => %{"type" => "string"},
+              "level" => %{"type" => "string", "enum" => ["beginner", "intermediate", "advanced", "expert"]}
+            },
+            "required" => ["skill", "level"]
+          }
+        }
+      },
+      "required" => ["targets"]
+    }
+  end
+
+  @impl true
+  def cast(answer, input) do
+    targets =
+      answer["targets"]
+      |> Cast.list()
+      |> Enum.flat_map(fn
+        %{} = target -> target_for(input.skills, target)
+        _other -> []
+      end)
+      |> Enum.uniq_by(& &1.skill_id)
+      |> Enum.take(12)
+
+    if targets == [], do: {:error, "no catalog skills"}, else: {:ok, targets}
+  end
+
+  defp target_for(skills, target) do
+    with %{} = skill <- Cast.skill(skills, target["skill"]),
+         level when not is_nil(level) <- Cast.level(target["level"]) do
+      [%{skill_id: skill.id, level: level}]
+    else
+      _invalid -> []
+    end
+  end
+
+  @impl true
+  def fallback(input), do: TargetSuggester.suggest(input.text, input.skills)
+end

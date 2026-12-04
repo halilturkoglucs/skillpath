@@ -22,8 +22,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 
 ### D1. Build in Elixir with Phoenix LiveView
 
-- **When:** day 1
-- **Area:** architecture
+- **When:** day 1 · **Area:** architecture
 - **Context:** distance tier Far allowed Rust or Elixir. Both are new to me.
 - **Options considered:** Rust (axum + a separate frontend, or a CLI); Elixir with Phoenix LiveView.
 - **Choice:** Elixir, Phoenix 1.8 LiveView, generated with `mix phx.new`.
@@ -34,8 +33,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 
 ### D2. SQLite instead of Postgres
 
-- **When:** day 1
-- **Area:** data
+- **When:** day 1 · **Area:** data
 - **Context:** judges run the service on their own machine, which may not have Postgres.
 - **Options considered:** Postgres (Phoenix default); SQLite via `ecto_sqlite3`.
 - **Choice:** SQLite.
@@ -46,8 +44,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 
 ### D3. Enforce idiomatic Elixir with tools, not reviews alone
 
-- **When:** day 1
-- **Area:** tooling
+- **When:** day 1 · **Area:** tooling
 - **Context:** the code must read as idiomatic Elixir, and I can't judge that by eye yet in a new language.
 - **Options considered:** rely on the agent and `AGENTS.md`; add a third-party multi-agent Claude Code plugin; add the community's standard checkers.
 - **Choice:** `mix precommit` runs warnings-as-errors, `mix format` with Styler, `credo --strict`, Sobelow, `mix_audit` and tests. `mix check` adds Dialyzer. Tidewave gives the agent a live view into the running app. Sobelow's missing-CSP finding is fixed with a per-request nonce instead of being skipped.
@@ -58,8 +55,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 
 ### D4. Agent setup: project rules, hooks and guard rails in the repo
 
-- **When:** day 1
-- **Area:** agent setup
+- **When:** day 1 · **Area:** agent setup
 - **Context:** my coding agent writes most of the Elixir, so its rules and guard rails decide code quality. Judges also read the agent files.
 - **Options considered:** rules in my personal global config; everything in the repo (`CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`, hooks).
 - **Choice:** everything in the repo. `CLAUDE.md` imports `AGENTS.md`, which `mix usage_rules.sync` fills with the official Phoenix, Elixir, OTP and Sobelow rules. Hooks format each edited file and block the end of a turn until the code compiles without warnings and passes `credo --strict`. Permission rules deny force-push, rebase, amend and hard reset, because the history is scored. A `commit-msg` git hook flags commits without a `Decision:` trailer. A script exports only the user and assistant turns of the session logs, drops pasted third-party text and personal config, redacts personal data, then scans for leaks. The `elixir-phoenix-guide` plugin (MIT, no network calls, reviewed before install) adds Elixir skills.
@@ -70,8 +66,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 
 ### D5. The agent feature calls the local Claude Code CLI, never an API key
 
-- **When:** day 1
-- **Area:** agent feature
+- **When:** day 1 · **Area:** agent feature
 - **Context:** the agent feature needs an LLM. Judges run the service on their own machine. A required API key or secret could block the run or put a secret at risk.
 - **Options considered:** Anthropic API with a key in an env var; a local Ollama model; the `claude` CLI already signed in on the machine, in print mode.
 - **Choice:** the service shells out to `claude -p` with JSON output, under a supervised task with a timeout. Without the CLI, or on any failure, it falls back to a rule-based result from the skill graph and says so on screen. Extension, for tie-breaks only: an optional provider chain (for example Anthropic API, then another provider, then a local model), used only when keys are present, with the model picked by task complexity.
@@ -82,8 +77,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 
 ### D6. Pre-fill the profile from sources, with a review screen
 
-- **When:** day 1
-- **Area:** interface, data
+- **When:** day 1 · **Area:** interface, data
 - **Context:** typing every skill by hand is slow and the main reason people drop off onboarding.
 - **Options considered:** manual entry only; import from CSV, CV, GitHub and profile exports.
 - **Choice:** each source yields claims (skill, level, years, evidence, confidence). Claims are merged per skill; conflicts get a suggested default and are approved one by one or in bulk. LinkedIn and Proxify come in as PDF exports, never scraped.
@@ -94,8 +88,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 
 ### D7. Rule-based gaps and paths; several goals merged into one
 
-- **When:** day 1
-- **Area:** architecture
+- **When:** day 1 · **Area:** architecture
 - **Context:** gap analysis and paths must work without an LLM, and learners often have more than one goal.
 - **Options considered:** let the LLM compute gaps; compute them in code from the skill graph.
 - **Choice:** gaps in code: implied parent levels, foundational prerequisites, sibling transfer credit. 4-level scale, hours per level step. Three path strategies with one recommended by rules (deadline, then preferences, then session length). Estimates: minutes per level climbed (3, 8, 16, 32 hours), x1.5 for foundational skills, x0.6 with a known sibling, x1.25 on weak spots; one step per level so steps fit short sessions. 1 to 3 goals merged into one plan goal; each step shows the goals it serves. A free-text 'what matters to you' step shapes the weights. Time is planned in minutes per day (default 20, the slot before a standup) and days per week, not hours; a learner can pick several home stacks, and each implies known skills.
@@ -106,8 +99,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 
 ### D8. Retries with backoff and jitter, then route by complexity
 
-- **When:** day 1
-- **Area:** agent feature
+- **When:** day 1 · **Area:** agent feature
 - **Context:** the agent feature is scored on how it behaves when an LLM call fails.
 - **Options considered:** single call with rule-based fallback; retries plus a provider chain.
 - **Choice:** per provider up to 3 attempts, full jitter capped at 8 s, transient errors only, 90 s budget per chain. Simple tasks: Ollama, then claude haiku, then sonnet. Complex tasks: sonnet, then opus, then Ollama. Rules last. Every attempt is shown live in the UI; a chaos switch forces failures for the demo.
@@ -118,8 +110,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 
 ### D9. LLM security: no tools, untrusted input treated as data
 
-- **When:** day 1
-- **Area:** security
+- **When:** day 1 · **Area:** security
 - **Context:** CVs and free text are untrusted and go to an LLM; the service runs on judges' machines.
 - **Options considered:** trust the model's output; lock down the call and validate everything.
 - **Choice:** claude -p with no tools, no settings, no MCP, no session saved, JSON schema and a budget cap, in an empty temp folder, args list and stdin. Output validated by Ecto changesets, catalog IDs only, no atoms from output, HEEx escaping. Upload limits, zip-bomb check, GitHub calls only to api.github.com. Injection fixtures in tests.
@@ -130,8 +121,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 
 ### D10. One user, no login; every capability has an AI and a non-AI mode
 
-- **When:** day 1
-- **Area:** scope
+- **When:** day 1 · **Area:** scope
 - **Context:** five days in a new language; the demo needs both the AI value and the fallback.
 - **Options considered:** accounts and auth; a single local user with switchable profiles.
 - **Choice:** no login, several profiles to switch between. A global AI on/off switch; each capability works in both modes.
@@ -142,8 +132,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 
 ### D11. Tabbed profile page, WCAG AA contrast, realism check
 
-- **When:** day 1
-- **Area:** UI and accessibility
+- **When:** day 1 · **Area:** UI and accessibility
 - **Context:** one long page was hard to follow; the path ignored a changed daily time; nothing warned when goals did not fit the time.
 - **Options considered:** separate pages per step; tabs on one LiveView with the tab in the URL.
 - **Choice:** tabs (Profile, Goals, Gaps, Path) via `?tab=`, summary tiles, gaps grouped by area with a dependency panel, a realism check that suggests daily minutes (at most 3 h), the path rescheduled at the current daily time. Light theme colours darkened to pass WCAG AA; skip link, focus ring, reduced motion, labelled controls.
@@ -185,6 +174,15 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 - **Choice:** a right-hand pane per step with its session history (notes, early stops against the daily target), time left in sessions at the learner's pace, and edit or delete. A deleted step is remembered on the path so a re-plan does not bring it back. "Mark done" confirms in a dialog that also asks for the time taken. A compact Today card sits above every tab except Path. Goals can be marked complete: they keep their label, stop adding targets and free a slot; the dialog lists unfinished steps first. Durations use a snapping slider read as hours and minutes.
 - **Agent's role:** I asked for logs with details, notes, early-stop hints, confirmations, step editing, goal completion and duration sliders; the agent chose the dismissed-step list, per-session targets and the slider's snapping steps.
 - **Commits:** see `git log --grep="Decision: D15"`
+
+### D16. AI everywhere it helps, one runner, rules as the floor
+
+- **When:** day 1 · **Area:** agent feature, onboarding
+- **Context:** the AI should improve the experience wherever it can, show progress on longer calls, and never block a capability.
+- **Choice:** one runner for every AI job (the D8 chain, D9 lock-down) that streams each attempt to the LiveView and logs the run. Jobs: draft a new profile from the learner's own words or a pasted CV, ask follow-up questions, suggest goal targets, coach each step with a study plan. Each job has a rule-based fallback with the same output shape. New profiles start in a three-step onboarding (about you, questions, review) and keep a getting-started checklist.
+- **Why:** one tested failure path instead of one per feature; onboarding becomes a review of a draft rather than a long form. Trade-off: AI output is limited to what the catalog can hold.
+- **Agent's role:** I asked for AI wherever it improves the UX, loading and progress signals, and a phone-app style onboarding; the agent chose the jobs, the shared runner and the shape of the wizard.
+- **Commits:** see `git log --grep="Decision: D16"`
 
 ## Anything else
 

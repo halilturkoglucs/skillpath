@@ -1,5 +1,7 @@
 import Config
 
+alias SkillPath.AI.FakeProvider
+
 # Print only warnings and errors during test
 config :logger, level: :warning
 
@@ -13,6 +15,14 @@ config :phoenix,
 # Enable helpful, but potentially expensive runtime checks
 config :phoenix_live_view,
   enable_expensive_runtime_checks: true
+
+# Tests never call a real LLM: every route is a fake that is unavailable,
+# so AI jobs answer with their rule-based fallback unless a test says otherwise.
+config :skill_path, SkillPath.AI.Router,
+  routes: %{
+    simple: [{FakeProvider, :unavailable}],
+    complex: [{FakeProvider, :unavailable}]
+  }
 
 # In test we don't send emails
 config :skill_path, SkillPath.Mailer, adapter: Swoosh.Adapters.Test

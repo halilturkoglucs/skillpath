@@ -35,6 +35,11 @@ defmodule SkillPath.Profiles.TargetSuggester do
 
   def suggest(_text, _skills), do: []
 
+  @doc "True when `name` appears in `text` as a whole word (short names: same case)."
+  @spec mentions?(String.t(), String.t()) :: boolean()
+  def mentions?(text, name) when is_binary(text) and is_binary(name) and name != "",
+    do: first_whole_word(text, name) != nil
+
   defp matches(%Skill{} = skill, text) do
     [skill.name | skill.aliases || []]
     |> Enum.filter(&(&1 != ""))
