@@ -9,3 +9,6 @@
 #
 # We recommend using the bang functions (`insert!`, `update!`
 # and so on) as they will fail if something goes wrong.
+
+count = SkillPath.Catalog.seed!()
+IO.puts("Seeded #{count} catalog skills.")

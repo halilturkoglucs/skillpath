@@ -15,7 +15,24 @@ mix setup
 mix phx.server
 ```
 
-Then open http://localhost:4000.
+`mix setup` creates the SQLite database and seeds the skill catalog from `skills.json`. Then open http://localhost:4000.
+
+Checks: `mix precommit` (compile with warnings as errors, format, Credo strict, Sobelow, dependency audit, tests). `mix check` adds Dialyzer.
+
+## Status
+
+Updated with every feature commit. Full plan: [`docs/plan.md`](docs/plan.md).
+
+| Area | State |
+|---|---|
+| Skill catalog (kit graph + Elixir/Rust custom skills, aliases, search, tree traversal) | Done |
+| 1. Skill profile and onboarding (CSV, CV, GitHub, review screen) | Not started |
+| Preferences and multiple goals | Not started |
+| 2. Gap analysis | Not started |
+| 3. Learning path (three strategies) | Not started |
+| 4. Progress check and drift detection | Not started |
+| 5. Agent feature (retries, routing, fallback) | Not started |
+| Security hardening around the LLM | Planned, see plan |
 
 ## Network and model calls
 

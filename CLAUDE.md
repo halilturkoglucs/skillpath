@@ -37,6 +37,7 @@ Scoring: the five capabilities in the video, then **how idiomatic the code is fo
 - Never squash, rebase, amend pushed commits, or force-push. History is scored.
 - No `Co-Authored-By` or any AI attribution in commits.
 - Small, frequent commits so the worklog visibly grows over five days.
+- Update the Status table in `README.md` in every feature commit.
 
 ## Session logs
 
