@@ -52,7 +52,7 @@ defmodule SkillPathWeb.GapComponents do
               <thead>
                 <tr>
                   <th scope="col">Skill</th>
-                  <th scope="col">Now → target</th>
+                  <th scope="col">Level: now → target</th>
                   <th scope="col">Why</th>
                   <th scope="col">For</th>
                   <th scope="col"><span class="sr-only">Actions</span></th>
@@ -90,10 +90,7 @@ defmodule SkillPathWeb.GapComponents do
                     </span>
                   </td>
                   <td class="whitespace-nowrap">
-                    <.level_dots current={gap.current} target={gap.target} />
-                    <span class="text-xs text-base-content/80">
-                      {level_name(gap.current)} → {level_name(gap.target)}
-                    </span>
+                    <.level_track current={gap.current} target={gap.target} />
                   </td>
                   <td>
                     <div class="flex flex-wrap gap-1">
@@ -256,7 +253,7 @@ defmodule SkillPathWeb.GapComponents do
     ~H"""
     <span class="badge badge-xs badge-warning">
       <.icon name="hero-arrow-trending-up-micro" class="size-3" />
-      to learn: {level_name(@status.current)} → {level_name(@status.target)}
+      to learn: {from_name(@status.current)} → {level_name(@status.target)}
     </span>
     """
   end
@@ -277,23 +274,21 @@ defmodule SkillPathWeb.GapComponents do
 
   defp legend(assigns) do
     ~H"""
-    <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-base-content/80" id="gap-legend">
+    <div
+      class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-base-content/80"
+      id="gap-legend"
+    >
+      <span>Level track: B beginner · I intermediate · A advanced · E expert.</span>
       <span class="inline-flex items-center gap-1">
-        <span class="inline-block size-2.5 rounded-full bg-success" aria-hidden="true"></span>
-        level you have
+        <span class={["inline-block h-2.5 w-5 rounded-sm", segment_class(:have)]} aria-hidden="true"></span>
+        you have it
       </span>
       <span class="inline-flex items-center gap-1">
-        <span
-          class="inline-block size-2.5 rounded-full border-2 border-warning bg-warning/40"
-          aria-hidden="true"
-        ></span>
-        level to learn
+        <span class={["inline-block h-2.5 w-5 rounded-sm", segment_class(:learn)]} aria-hidden="true"></span>
+        to learn
       </span>
       <span class="inline-flex items-center gap-1">
-        <span
-          class="inline-block size-2.5 rounded-full border border-base-content/40"
-          aria-hidden="true"
-        ></span>
+        <span class={["inline-block h-2.5 w-5 rounded-sm", segment_class(:beyond)]} aria-hidden="true"></span>
         beyond the goal
       </span>
     </div>
@@ -317,24 +312,43 @@ defmodule SkillPathWeb.GapComponents do
   attr :current, :integer, required: true
   attr :target, :integer, required: true
 
-  # Shapes as well as colours, so the dots read without colour vision.
-  defp level_dots(assigns) do
+  # A four-step track: solid for levels you have, striped for levels to learn,
+  # empty beyond the goal. Patterns as well as colours, and the text says it too.
+  defp level_track(assigns) do
+    assigns = assign(assigns, :steps, assigns.target - assigns.current)
+
     ~H"""
-    <span class="mr-1 inline-flex gap-0.5 align-middle" aria-hidden="true">
-      <span
-        :for={i <- 1..4}
-        class={[
-          "inline-block size-2.5 rounded-full",
-          cond do
-            i <= @current -> "bg-success"
-            i <= @target -> "border-2 border-warning bg-warning/40"
-            true -> "border border-base-content/40"
-          end
-        ]}
-      />
-    </span>
+    <div class="flex flex-col gap-1">
+      <span class="text-sm">
+        {from_name(@current)} → <strong>{level_name(@target)}</strong>
+        <span class="text-xs text-base-content/80">
+          · {@steps} {if @steps == 1, do: "level", else: "levels"}
+        </span>
+      </span>
+      <span class="grid w-32 grid-cols-4 gap-0.5" aria-hidden="true">
+        <span :for={{letter, i} <- Enum.with_index(~w(B I A E), 1)} class="flex flex-col items-center">
+          <span class={["h-2 w-full rounded-sm", segment_class(segment(i, @current, @target))]}></span>
+          <span class="text-[10px] leading-3 text-base-content/75">{letter}</span>
+        </span>
+      </span>
+    </div>
     """
   end
+
+  defp segment(i, current, _target) when i <= current, do: :have
+  defp segment(i, _current, target) when i <= target, do: :learn
+  defp segment(_i, _current, _target), do: :beyond
+
+  defp segment_class(:have), do: "bg-success"
+
+  defp segment_class(:learn),
+    do: "border border-warning bg-[repeating-linear-gradient(135deg,var(--color-warning)_0_3px,transparent_3px_6px)]"
+
+  defp segment_class(:beyond), do: "border border-base-content/30"
+
+  # "New" reads better than "None" for a skill you have not started.
+  defp from_name(0), do: "New"
+  defp from_name(value), do: level_name(value)
 
   defp level_name(value), do: value |> Level.from_value() |> Level.label()
 
