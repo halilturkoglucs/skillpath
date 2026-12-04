@@ -5,17 +5,27 @@ defmodule SkillPath.ProfilesTest do
   alias SkillPath.Profiles
   alias SkillPath.Profiles.Goal
   alias SkillPath.Profiles.PlanGoal
+  alias SkillPath.Profiles.Profile
 
   setup do
     Catalog.seed!()
-    {:ok, profile} = Profiles.create_profile(%{name: "Ada", home_stack: "TypeScript", years_experience: 6})
+    {:ok, profile} = Profiles.create_profile(%{name: "Ada", home_stacks: ["TypeScript (Node.js)"], years_experience: 6})
     %{profile: profile}
   end
 
   describe "create_profile/1" do
-    test "validates hours per week" do
-      assert {:error, changeset} = Profiles.create_profile(%{name: "Bo", hours_per_week: 0})
-      assert "must be greater than 0" in errors_on(changeset).hours_per_week
+    test "validates daily minutes, days per week and home stacks" do
+      assert {:error, changeset} =
+               Profiles.create_profile(%{name: "Bo", minutes_per_day: 5, days_per_week: 8, home_stacks: ["COBOL"]})
+
+      errors = errors_on(changeset)
+      assert "must be greater than or equal to 10" in errors.minutes_per_day
+      assert "must be less than or equal to 7" in errors.days_per_week
+      assert "has an invalid entry" in errors.home_stacks
+    end
+
+    test "defaults to 20 minutes a day, 5 days a week", %{profile: profile} do
+      assert Profile.weekly_minutes(profile) == 100
     end
 
     test "starts with default preferences", %{profile: profile} do

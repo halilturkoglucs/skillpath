@@ -4,7 +4,19 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="csrf-token" content={get_csrf_token()} />
-    <.live_title default="SkillPath" suffix=" · SkillPath" phx-no-format>{assigns[:page_title]}</.live_title>
+    <meta
+      name="description"
+      content="SkillPath turns your current skills and goals into a personal learning path you can work through in short daily sessions."
+    />
+    <meta name="theme-color" content="#f97316" />
+    <link rel="icon" type="image/svg+xml" href={~p"/images/favicon.svg"} />
+    <link rel="icon" href={~p"/favicon.ico"} sizes="32x32" />
+    <link rel="apple-touch-icon" href={~p"/images/apple-touch-icon.png"} />
+    <.live_title
+      default="SkillPath · personal learning paths"
+      suffix=" · SkillPath"
+      phx-no-format
+    >{assigns[:page_title]}</.live_title>
     <link phx-track-static rel="stylesheet" href={~p"/assets/css/app.css"} />
     <script defer phx-track-static type="text/javascript" src={~p"/assets/js/app.js"}>
     </script>

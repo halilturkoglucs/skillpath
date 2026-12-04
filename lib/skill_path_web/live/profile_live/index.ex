@@ -2,6 +2,8 @@ defmodule SkillPathWeb.ProfileLive.Index do
   @moduledoc "Lists learner profiles and creates new ones."
   use SkillPathWeb, :live_view
 
+  import SkillPathWeb.ProfileComponents, only: [stack_pills: 1, time_inputs: 1, time_text: 1]
+
   alias SkillPath.Profiles
   alias SkillPath.Profiles.Profile
 
@@ -56,13 +58,9 @@ defmodule SkillPathWeb.ProfileLive.Index do
             <h2 class="card-title text-base">New profile</h2>
             <.form for={@form} id="profile-form" phx-change="validate" phx-submit="create">
               <.input field={@form[:name]} label="Name" placeholder="Ada" />
-              <.input
-                field={@form[:home_stack]}
-                label="Home stack"
-                placeholder="TypeScript (Node.js)"
-              />
+              <.stack_pills field={@form[:home_stacks]} />
               <.input field={@form[:years_experience]} type="number" label="Years of experience" />
-              <.input field={@form[:hours_per_week]} type="number" label="Hours per week to learn" />
+              <.time_inputs form={@form} />
               <.button variant="primary" phx-disable-with="Creating..." class="btn btn-primary w-full">
                 Create profile
               </.button>
@@ -84,8 +82,17 @@ defmodule SkillPathWeb.ProfileLive.Index do
                 <h3 class="card-title">
                   <.link navigate={~p"/profiles/#{profile}"} class="link link-hover">{profile.name}</.link>
                 </h3>
+                <div class="flex flex-wrap gap-1">
+                  <span
+                    :for={stack <- profile.home_stacks}
+                    class="badge badge-sm badge-primary badge-soft"
+                  >
+                    {stack}
+                  </span>
+                  <span :if={profile.home_stacks == []} class="text-sm text-base-content/60">No home stack set</span>
+                </div>
                 <p class="text-sm text-base-content/70">
-                  {profile.home_stack || "No home stack set"} · {profile.years_experience} years · {profile.hours_per_week} h/week
+                  {profile.years_experience} years · {time_text(profile)}
                 </p>
                 <div class="card-actions justify-end">
                   <.link navigate={~p"/profiles/#{profile}"} class="btn btn-sm btn-primary">Open</.link>

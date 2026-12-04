@@ -38,7 +38,7 @@ defmodule SkillPathWeb.Layouts do
     <header class="navbar border-b border-base-300 px-4 sm:px-6 lg:px-8">
       <div class="flex-1">
         <.link navigate={~p"/profiles"} class="flex w-fit items-center gap-2">
-          <.icon name="hero-map" class="size-6 text-primary" />
+          <img src={~p"/images/favicon.svg"} class="size-7" alt="" />
           <span class="text-lg font-semibold">SkillPath</span>
         </.link>
       </div>

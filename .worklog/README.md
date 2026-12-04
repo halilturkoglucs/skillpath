@@ -121,9 +121,9 @@ The first command should list the commits for that decision. The second should s
 - **Area:** architecture
 - **Context:** gap analysis and paths must work without an LLM, and learners often have more than one goal.
 - **Options considered:** let the LLM compute gaps; compute them in code from the skill graph.
-- **Choice:** gaps in code: implied parent levels, foundational prerequisites, sibling transfer credit. 4-level scale, hours per level step. Three path strategies with one recommended. 1 to 3 goals merged into one plan goal; each step shows the goals it serves. A free-text 'what matters to you' step shapes the weights.
+- **Choice:** gaps in code: implied parent levels, foundational prerequisites, sibling transfer credit. 4-level scale, hours per level step. Three path strategies with one recommended. 1 to 3 goals merged into one plan goal; each step shows the goals it serves. A free-text 'what matters to you' step shapes the weights. Time is planned in minutes per day (default 20, the slot before a standup) and days per week, not hours; a learner can pick several home stacks, and each implies known skills.
 - **Why:** deterministic, testable, explainable. The LLM adds what the graph cannot know (cross-stack transfer, unstructured text). Trade-off: graph parent links are not always prerequisites, so only an allow-list counts.
-- **Agent's role:** the agent proposed the algorithm. I asked for several path options, multiple goals and the free-text preference step.
+- **Agent's role:** the agent proposed the algorithm and hours per week. I asked for several path options, multiple goals, the free-text preference step, several home stacks as pills and daily minutes instead of hours.
 - **Commits:** see `git log --grep="Decision: D7"`
 - **Looking back:**
 

@@ -5,6 +5,7 @@ defmodule SkillPathWeb.ProfileComponents do
   alias SkillPath.Profiles
   alias SkillPath.Profiles.Goal
   alias SkillPath.Profiles.GoalTemplates
+  alias SkillPath.Profiles.HomeStacks
   alias SkillPath.Profiles.Level
   alias SkillPath.Profiles.PlanGoal
   alias SkillPath.Profiles.Preferences
@@ -20,11 +21,16 @@ defmodule SkillPathWeb.ProfileComponents do
         <div class="flex items-start justify-between gap-4">
           <div>
             <h1 class="text-2xl font-semibold">{@profile.name}</h1>
-            <p class="text-sm text-base-content/70">
-              Home stack: {@profile.home_stack || "not set"} · {@profile.years_experience} years · {@profile.hours_per_week} h/week{deadline_text(
+            <div class="mt-1 flex flex-wrap items-center gap-1 text-sm text-base-content/70">
+              <span
+                :for={stack <- @profile.home_stacks}
+                class="badge badge-sm badge-primary badge-soft"
+              >{stack}</span>
+              <span :if={@profile.home_stacks == []}>No home stack set</span>
+              <span>· {@profile.years_experience} years · {time_text(@profile)}{deadline_text(
                 @profile.deadline
-              )}
-            </p>
+              )}</span>
+            </div>
           </div>
           <button
             type="button"
@@ -43,9 +49,9 @@ defmodule SkillPathWeb.ProfileComponents do
           class="grid gap-x-4 sm:grid-cols-2"
         >
           <.input field={@form[:name]} label="Name" />
-          <.input field={@form[:home_stack]} label="Home stack" />
           <.input field={@form[:years_experience]} type="number" label="Years of experience" />
-          <.input field={@form[:hours_per_week]} type="number" label="Hours per week" />
+          <.time_inputs form={@form} />
+          <div class="sm:col-span-2"><.stack_pills field={@form[:home_stacks]} /></div>
           <.input field={@form[:deadline]} type="date" label="Deadline (optional)" />
           <div class="flex items-end pb-2">
             <.button variant="primary" phx-disable-with="Saving...">Save</.button>
@@ -55,6 +61,66 @@ defmodule SkillPathWeb.ProfileComponents do
     </section>
     """
   end
+
+  @doc "Pills to pick one or more home stacks."
+  attr :field, Phoenix.HTML.FormField, required: true
+
+  def stack_pills(assigns) do
+    ~H"""
+    <fieldset class="fieldset" id={"#{@field.id}-pills"}>
+      <legend class="label mb-1">Home stacks (pick all that apply)</legend>
+      <input type="hidden" name={@field.name <> "[]"} value="" />
+      <div class="flex flex-wrap gap-2">
+        <label
+          :for={stack <- HomeStacks.names()}
+          class="btn btn-xs rounded-full border-base-300 bg-base-100 has-[:checked]:border-primary has-[:checked]:bg-primary has-[:checked]:text-primary-content"
+        >
+          <input
+            type="checkbox"
+            name={@field.name <> "[]"}
+            value={stack}
+            checked={stack in (@field.value || [])}
+            class="hidden"
+          />
+          {stack}
+        </label>
+      </div>
+    </fieldset>
+    """
+  end
+
+  @doc "Daily session length and days per week."
+  attr :form, Phoenix.HTML.Form, required: true
+
+  def time_inputs(assigns) do
+    ~H"""
+    <.input
+      field={@form[:minutes_per_day]}
+      type="select"
+      label="Minutes per day"
+      options={[
+        {"15 min", 15},
+        {"20 min (before standup)", 20},
+        {"30 min", 30},
+        {"45 min", 45},
+        {"1 hour", 60},
+        {"90 min", 90},
+        {"2 hours", 120},
+        {"3 hours", 180}
+      ]}
+    />
+    <.input
+      field={@form[:days_per_week]}
+      type="select"
+      label="Days per week"
+      options={Enum.to_list(1..7)}
+    />
+    """
+  end
+
+  @doc "A profile's learning time, for example \"20 min/day · 5 days/week\"."
+  @spec time_text(map()) :: String.t()
+  def time_text(profile), do: "#{profile.minutes_per_day} min/day · #{profile.days_per_week} days/week"
 
   defp deadline_text(nil), do: ""
   defp deadline_text(date), do: " · deadline #{Calendar.strftime(date, "%d %b %Y")}"

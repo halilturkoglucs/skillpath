@@ -26,7 +26,7 @@ Updated with every feature commit. Full plan: [`docs/plan.md`](docs/plan.md).
 | Area | State |
 |---|---|
 | Skill catalog (kit graph + Elixir/Rust custom skills, aliases, search, tree traversal) | Done |
-| 1. Skill profile: profiles, skills with levels (search by name or alias, add custom skills) | Done (manual entry) |
+| 1. Skill profile: profiles, several home stacks, daily minutes and days per week, skills with levels (search by name or alias, add custom skills) | Done (manual entry) |
 | 1. Onboarding imports (CSV, CV, GitHub, review screen) | Not started |
 | Preferences ("what matters to you") and up to 3 goals merged into one combined goal | Done (rule-based; AI reading of free text not started) |
 | 2. Gap analysis | Not started |

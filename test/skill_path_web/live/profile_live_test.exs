@@ -16,7 +16,9 @@ defmodule SkillPathWeb.ProfileLiveTest do
 
     assert {:error, {:live_redirect, %{to: "/profiles/" <> _}}} =
              view
-             |> form("#profile-form", profile: %{name: "Ada", home_stack: "TypeScript", hours_per_week: 6})
+             |> form("#profile-form",
+               profile: %{name: "Ada", home_stacks: ["", "TypeScript (Node.js)", "Python"], minutes_per_day: 20}
+             )
              |> render_submit()
   end
 
