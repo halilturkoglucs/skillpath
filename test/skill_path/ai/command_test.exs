@@ -20,6 +20,7 @@ defmodule SkillPath.AI.CommandTest do
     refute prompt =~ "remove_skill"
     assert prompt =~ "<learner_text>"
     assert prompt =~ "Elixir backend developer"
+    assert Command.system_prompt() =~ "never says a change is done"
   end
 
   test "edge case: the learner's text is cut to the cap", %{input: input} do

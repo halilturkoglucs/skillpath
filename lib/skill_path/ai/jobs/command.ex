@@ -17,13 +17,13 @@ defmodule SkillPath.AI.Jobs.Command do
   alias SkillPath.Profiles.Level
 
   @fields %{
-    "add_skill" => "skill, level",
+    "add_skill" => "skill, level (they already know it, or know it better now)",
     "remove_skill" => "skill",
     "set_time" => "minutes_per_day (10-480) and/or days_per_week (1-7)",
     "add_goal" => "template (one of the keys below) or title",
     "add_target" => "goal (title words), skill, level",
     "remove_target" => "goal (title words), skill",
-    "skip_gap" => "skill (leave it out of the gaps)",
+    "skip_gap" => "skill (they don't need to learn it; not for skills they already know)",
     "learn_extra" => "skill, level (learn it on top of the goals)",
     "replan" => "nothing (rebuild the path for the current goals)",
     "pause" => "nothing",
@@ -46,7 +46,8 @@ defmodule SkillPath.AI.Jobs.Command do
     "You turn a learner's request into changes to their learning profile. Use only the actions listed, " <>
       "only exact skill names from their profile or well-known technologies, and at most 6 actions. " <>
       "If the request is unclear or not possible with these actions, return no actions and a short message " <>
-      "saying what you need or what they can do instead.\n" <> Job.data_rule()
+      "saying what you need or what they can do instead. Nothing changes until the learner confirms, so the " <>
+      "message describes what you propose (\"I suggest…\"), never says a change is done.\n" <> Job.data_rule()
   end
 
   @impl true

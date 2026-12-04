@@ -2,7 +2,7 @@ defmodule SkillPath.AI.Cache do
   @moduledoc """
   An exact-match cache for AI answers, in memory only.
 
-  The key is a SHA-256 of the job and the exact prompt, so the same
+  The key is a SHA-256 of the job, its instructions and the exact prompt, so the same
   question asked again (going back and forward in onboarding, reopening a
   step) is answered at once and costs nothing. Only real AI answers are
   stored: a rule-based fallback is never cached, so "Try AI again" always
@@ -23,9 +23,14 @@ defmodule SkillPath.AI.Cache do
     GenServer.start_link(__MODULE__, opts, name: opts[:name])
   end
 
-  @doc "The cache key for a job and its prompt."
+  @doc """
+  The cache key for a job and its prompt. It covers the job's system prompt
+  and answer schema too, so changing either never serves an answer made
+  under the old instructions.
+  """
   @spec key(module(), String.t()) :: binary()
-  def key(job, prompt), do: :crypto.hash(:sha256, [Atom.to_string(job), 0, prompt])
+  def key(job, prompt),
+    do: :crypto.hash(:sha256, [Atom.to_string(job), 0, job.system_prompt(), 0, JSON.encode!(job.schema()), 0, prompt])
 
   @doc "A cached value, or `:miss` (also when the cache is not running)."
   @spec get(GenServer.server(), binary()) :: {:ok, term()} | :miss
