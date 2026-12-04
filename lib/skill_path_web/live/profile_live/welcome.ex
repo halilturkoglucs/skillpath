@@ -17,6 +17,7 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
   use SkillPathWeb, :live_view
 
   import SkillPathWeb.AIAsync
+  import SkillPathWeb.ProfileComponents, only: [stack_pills: 1, time_inputs: 1]
 
   alias SkillPath.AI.Cast
   alias SkillPath.AI.Jobs.DraftProfile
@@ -54,6 +55,8 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
        questions: [],
        draft: nil,
        pending_draft: nil,
+       basics_form: nil,
+       basics_saved?: false,
        imports: %{files: [], texts: [], claims: [], unknown: [], errors: []},
        github: %{name: nil, state: :none, claims: [], summary: nil}
      )
@@ -67,6 +70,24 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
   ## Step 1: about you
 
   @impl true
+  def handle_event("open_basics", _params, socket) do
+    {:noreply, assign(socket, :basics_form, to_form(Profiles.change_profile(socket.assigns.profile)))}
+  end
+
+  def handle_event("close_basics", _params, socket), do: {:noreply, assign(socket, :basics_form, nil)}
+
+  def handle_event("validate_basics", %{"profile" => params}, socket) do
+    changeset = Profiles.change_profile(socket.assigns.profile, basics(params))
+    {:noreply, assign(socket, :basics_form, to_form(changeset, action: :validate))}
+  end
+
+  def handle_event("save_basics", %{"profile" => params}, socket) do
+    case Profiles.update_profile(socket.assigns.profile, basics(params)) do
+      {:ok, profile} -> {:noreply, assign(socket, profile: profile, basics_form: nil, basics_saved?: true)}
+      {:error, changeset} -> {:noreply, assign(socket, :basics_form, to_form(changeset))}
+    end
+  end
+
   def handle_event("validate_about", params, socket) do
     {:noreply, assign(socket, about: params["about"] || "", cv: params["cv"] || "")}
   end
@@ -165,6 +186,9 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
     {:noreply, show_draft(socket)}
   end
 
+  # Only the basics can be changed here, whatever the form sends.
+  defp basics(params), do: Map.take(params, ~w(home_stacks years_experience minutes_per_day days_per_week))
+
   ## Imports
 
   defp enough_to_go_on(about, socket) do
@@ -214,11 +238,12 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
   defp show_draft(%{assigns: %{pending_draft: nil}} = socket), do: socket
   defp show_draft(%{assigns: %{github: %{state: :loading}}} = socket), do: socket
 
-  defp show_draft(%{assigns: %{pending_draft: draft, imports: imports, github: github}} = socket) do
+  defp show_draft(%{assigns: %{pending_draft: draft, imports: imports, github: github, profile: profile}} = socket) do
     draft = %{
       draft
       | skills: Imports.merge(draft.skills, imports.claims ++ github.claims),
-        unmatched: Enum.uniq(draft.unmatched ++ imports.unknown)
+        unmatched: Enum.uniq(draft.unmatched ++ imports.unknown),
+        home_stacks: Enum.uniq(profile.home_stacks ++ draft.home_stacks)
     }
 
     assign(socket, draft: draft, pending_draft: nil, step: :review)
@@ -242,7 +267,7 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
       basics: %{
         home_stacks: Enum.filter(HomeStacks.names(), &(&1 in List.wrap(params["home_stacks"]))),
         years_experience: Cast.int(parse_int(params["years"]), 0, 60) || profile.years_experience,
-        minutes_per_day: Cast.int(parse_int(params["minutes_per_day"]), 5, 240) || profile.minutes_per_day,
+        minutes_per_day: Cast.int(parse_int(params["minutes_per_day"]), 10, 240) || profile.minutes_per_day,
         preferences: %{
           depth: Cast.int(parse_int(params["depth"]), 0, 100) || 50,
           hands_on: Cast.int(parse_int(params["hands_on"]), 0, 100) || 50,
@@ -298,6 +323,13 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
             </li>
           </ol>
         </header>
+
+        <.basics_banner
+          :if={@step == :about}
+          form={@basics_form}
+          saved?={@basics_saved?}
+          profile={@profile}
+        />
 
         <section :if={@step == :about} class="card bg-base-100 border border-base-300" id="step-about">
           <form
@@ -569,7 +601,7 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
             name="minutes_per_day"
             label="Time to learn each day"
             value={@draft.minutes_per_day || @profile.minutes_per_day}
-            min={5}
+            min={10}
             max={240}
           />
         </fieldset>
@@ -619,6 +651,59 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
           </button>
         </div>
       </form>
+    </section>
+    """
+  end
+
+  attr :form, :any, required: true
+  attr :saved?, :boolean, required: true
+  attr :profile, :map, required: true
+
+  # The basics (stacks, experience, time) for those who would rather set them by hand.
+  defp basics_banner(assigns) do
+    ~H"""
+    <section class="rounded-box border border-base-300 bg-base-200/60 p-4" id="basics-banner">
+      <%= if @form do %>
+        <.form
+          for={@form}
+          id="basics-form"
+          phx-change="validate_basics"
+          phx-submit="save_basics"
+          class="space-y-3"
+        >
+          <h2 class="font-semibold">Your basics</h2>
+          <.stack_pills field={@form[:home_stacks]} />
+          <.input
+            field={@form[:years_experience]}
+            type="number"
+            label="Years of experience"
+            min="0"
+            max="60"
+          />
+          <.time_inputs form={@form} />
+          <div class="flex justify-end gap-2">
+            <button type="button" class="btn btn-ghost btn-sm" phx-click="close_basics">Cancel</button>
+            <button class="btn btn-primary btn-sm" id="save-basics">Save basics</button>
+          </div>
+        </.form>
+      <% else %>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <p :if={!@saved?} class="text-sm">
+            <span class="font-medium">Rather set the basics yourself?</span>
+            Home stacks, experience and daily time. Or skip this: the draft suggests them.
+          </p>
+          <p :if={@saved?} class="flex items-center gap-1 text-sm" id="basics-saved" role="status">
+            <.icon name="hero-check-circle" class="size-5 text-success" />
+            Basics saved: {Enum.join(@profile.home_stacks, ", ")}{if @profile.home_stacks != [],
+              do: " · "}{@profile.minutes_per_day} min a day.
+          </p>
+          <button type="button" class="btn btn-sm" phx-click="open_basics" id="open-basics">
+            <.icon name="hero-adjustments-horizontal" class="size-4" /> {if @saved?,
+              do: "Edit basics",
+              else: "Set basics"}
+          </button>
+        </div>
+      <% end %>
     </section>
     """
   end

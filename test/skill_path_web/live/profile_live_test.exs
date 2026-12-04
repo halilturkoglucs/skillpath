@@ -11,15 +11,19 @@ defmodule SkillPathWeb.ProfileLiveTest do
     :ok
   end
 
-  test "creates a profile and opens it", %{conn: conn} do
+  test "creates a profile from just a name and opens its setup", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/profiles")
+    refute has_element?(view, "#profile-form #time-inputs")
 
-    assert {:error, {:live_redirect, %{to: "/profiles/" <> _}}} =
-             view
-             |> form("#profile-form",
-               profile: %{name: "Ada", home_stacks: ["", "TypeScript (Node.js)", "Python"], minutes_per_day: 20}
-             )
-             |> render_submit()
+    assert {:error, {:live_redirect, %{to: "/profiles/" <> rest}}} =
+             view |> form("#profile-form", profile: %{name: "Ada"}) |> render_submit()
+
+    assert rest =~ "/welcome"
+  end
+
+  test "a blank name is refused", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/profiles")
+    assert view |> form("#profile-form", profile: %{name: " "}) |> render_submit() =~ "can&#39;t be blank"
   end
 
   test "profiles: delete one after confirming, and bulk delete", %{conn: conn} do

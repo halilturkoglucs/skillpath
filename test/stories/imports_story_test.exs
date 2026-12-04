@@ -34,7 +34,7 @@ defmodule SkillPathWeb.Stories.ImportsStoryTest do
 
     {:ok, view, _html} =
       index
-      |> form("#profile-form", profile: %{name: "Ada", years_experience: "0"})
+      |> form("#profile-form", profile: %{name: "Ada"})
       |> render_submit()
       |> follow_redirect(conn)
 

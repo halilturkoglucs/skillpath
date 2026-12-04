@@ -34,7 +34,7 @@ defmodule SkillPathWeb.Stories.OnboardingStoryTest do
 
     {:ok, view, _html} =
       index
-      |> form("#profile-form", profile: %{name: name, years_experience: "0"})
+      |> form("#profile-form", profile: %{name: name})
       |> render_submit()
       |> follow_redirect(conn)
 
@@ -156,6 +156,56 @@ defmodule SkillPathWeb.Stories.OnboardingStoryTest do
       view = create_profile(conn, "Barbara")
       {:ok, profile_view, _html} = view |> element("#skip-setup") |> render_click() |> follow_redirect(conn)
       assert has_element?(profile_view, "#skills-card")
+    end
+  end
+
+  describe "as a new learner, I'd rather set the basics myself" do
+    test "the basics sit behind a button in setup, and save straight to my profile", %{conn: conn} do
+      view = create_profile(conn, "Edsger")
+      refute has_element?(view, "#basics-form")
+
+      view |> element("#open-basics") |> render_click()
+      assert has_element?(view, "#basics-form #time-inputs")
+
+      view
+      |> form("#basics-form",
+        profile: %{home_stacks: ["", "Python"], years_experience: "7", minutes_per_day: "45", days_per_week: "3"}
+      )
+      |> render_submit()
+
+      assert has_element?(view, "#basics-saved")
+      [profile] = Profiles.list_profiles()
+      assert %{home_stacks: ["Python"], years_experience: 7, minutes_per_day: 45, days_per_week: 3} = profile
+    end
+
+    test "saved basics carry into the draft I review", %{conn: conn} do
+      llm(:unavailable, :unavailable)
+      view = create_profile(conn, "Barbara")
+      view |> element("#open-basics") |> render_click()
+      view |> form("#basics-form", profile: %{home_stacks: ["", "Go"]}) |> render_submit()
+
+      view |> form("#about-form", about: "I want to become an Elixir backend developer, slowly.") |> render_submit()
+      render_async(view)
+      view |> form("#answers-form") |> render_submit()
+      render_async(view)
+
+      assert view |> element("#review-basics input[value='Go']") |> render() =~ "checked"
+    end
+
+    test "edge case: the shortest daily time in review is one the profile accepts", %{conn: conn} do
+      llm(:unavailable, :unavailable)
+      view = create_profile(conn, "Ken")
+      view |> form("#about-form", about: @about) |> render_submit()
+      render_async(view)
+      view |> form("#answers-form") |> render_submit()
+      render_async(view)
+
+      # The slider stops at 10; a hand-made request with 5 must not break saving.
+      {:ok, _view, _html} =
+        view |> form("#review-form") |> render_submit(%{"minutes_per_day" => "5"}) |> follow_redirect(conn)
+
+      [profile] = Profiles.list_profiles()
+      assert Profiles.get_profile!(profile.id).minutes_per_day == 10
     end
   end
 end

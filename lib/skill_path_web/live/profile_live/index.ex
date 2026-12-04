@@ -2,7 +2,7 @@ defmodule SkillPathWeb.ProfileLive.Index do
   @moduledoc "Lists learner profiles and creates new ones."
   use SkillPathWeb, :live_view
 
-  import SkillPathWeb.ProfileComponents, only: [stack_pills: 1, time_inputs: 1, time_text: 1]
+  import SkillPathWeb.ProfileComponents, only: [time_text: 1]
 
   alias SkillPath.Profiles
   alias SkillPath.Profiles.Profile
@@ -116,13 +116,13 @@ defmodule SkillPathWeb.ProfileLive.Index do
         <section class="card bg-base-200 md:col-span-1">
           <div class="card-body">
             <h2 class="card-title text-base">New profile</h2>
+            <p class="text-sm text-base-content/80">
+              Start with a name. A short setup then drafts the rest from your own words, files or GitHub.
+            </p>
             <.form for={@form} id="profile-form" phx-change="validate" phx-submit="create">
               <.input field={@form[:name]} label="Name" placeholder="e.g. Ada Lovelace" />
-              <.stack_pills field={@form[:home_stacks]} />
-              <.input field={@form[:years_experience]} type="number" label="Years of experience" />
-              <.time_inputs form={@form} />
               <.button variant="primary" phx-disable-with="Creating..." class="btn btn-primary w-full">
-                Create profile
+                Create and set up <.icon name="hero-arrow-right" class="size-4" />
               </.button>
             </.form>
           </div>
