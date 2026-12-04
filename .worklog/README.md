@@ -172,6 +172,14 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 - **Why:** a hijacked answer can at most propose an allowed change to the learner's own data, which they see before it happens. Trade-off: requests outside the list get a "can't do that here" note instead of an action.
 - **Agent's role:** I asked for the box, injection safety, caps and a limited blast radius; the agent chose propose-then-confirm, the action list, the limits and the rules fallback.
 
+### D21. Switching or comparing plans keeps progress and says how plans differ
+
+- **When:** day 1 · **Area:** progress check (capability 4)
+- **Context:** switching to another plan started from scratch, losing finished steps; the recommendation and realism notes did not change with the plan being looked at.
+- **Choice:** a switch carries finished steps first and leaves out the plan's steps they cover; shared unfinished steps keep logged time, notes, study plans and sessions; the original start date stays when work carries over. The recommendation box compares the plan in view with the recommended one (finish date, study time) and offers to show it; each plan card says whether it fits the learner's time.
+- **Why:** a learner who tries another approach should not be punished for it. Trade-off: steps are matched by skills and target level, so a step with the same skill at another level counts as new.
+- **Agent's role:** I reported both; the agent chose the matching rule and the start-date rule.
+
 ## Anything else
 
 - **Looking back:** the decisions that paid off most were the ones made first: rules before AI (D7, D10) meant every AI feature had a tested floor before it had a prompt, and one runner (D16) meant one failure path to test instead of six. Machine checks (D3, D4) did more for idiomatic code than reading it myself in a new language.

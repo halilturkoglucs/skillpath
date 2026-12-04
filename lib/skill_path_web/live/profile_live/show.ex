@@ -757,7 +757,9 @@ defmodule SkillPathWeb.ProfileLive.Show do
 
     %{
       title: "Switch to #{PathComponents.strategy_name(strategy)}?",
-      body: "Your current path is archived and the new one starts today. Archived paths are kept.",
+      body:
+        "Finished steps, time logged and notes carry over to the new path, and the steps they cover are left out. " <>
+          "Your current path is archived, not deleted.",
       items: [],
       confirm_label: "Switch path",
       run: {:start_path, strategy}

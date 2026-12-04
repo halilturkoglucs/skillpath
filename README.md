@@ -37,6 +37,7 @@ Updated with every feature commit. Full plan: [`docs/plan.md`](docs/plan.md).
 | 5. AI page (`/ai`): AI on/off, chaos switch (off, flaky, down), routing by complexity, provider check (Claude CLI installed, Ollama running and model pulled), answer cache size and empty, recent runs with each attempt in plain words | Done |
 | 4/5. "How am I doing?" on the path: AI (or rules) explains drift, pace and pending re-plans, with actions (update the path, resume) wired to the page; advice clears when the path changes | Done |
 | 5. Assistant box on every tab: plain-words requests become proposed changes from a per-tab allow-list, applied only when ticked (removals start unticked); 500 characters, 6 actions and 20 requests an hour per profile; rules read the same commands without AI | Done |
+| 4. Switching plans keeps finished steps, logged time, notes and sessions; plan comparison follows the plan in view (vs. recommended, fit per card) | Done |
 | Security hardening around the LLM | Planned, see plan |
 
 ### Extensions (tie-breakers)

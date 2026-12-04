@@ -2,6 +2,7 @@ defmodule SkillPathWeb.PathComponents do
   @moduledoc "The learning path section of the profile page."
   use SkillPathWeb, :html
 
+  alias SkillPath.Planning.Comparison
   alias SkillPath.Planning.Progress
   alias SkillPath.Planning.StudySession
 
@@ -38,6 +39,7 @@ defmodule SkillPathWeb.PathComponents do
       assigns
       |> assign(:plan, plan)
       |> assign(:feasibility, plan && assigns.preview.feasibility[plan.strategy])
+      |> assign(:recommended, Enum.find(assigns.preview.plans, &(&1.strategy == assigns.preview.recommendation.strategy)))
 
     ~H"""
     <section
@@ -99,21 +101,31 @@ defmodule SkillPathWeb.PathComponents do
                 />
               </dd>
             </dl>
-            <p :if={plan.stretch != []} class="mt-2 text-xs text-base-content/75">
+            <p class="mt-2 flex items-center gap-1 text-xs" id={"plan-fit-#{plan.strategy}"}>
+              <.icon
+                name={fit_icon(@preview.feasibility[plan.strategy].level)}
+                class={["size-4", fit_class(@preview.feasibility[plan.strategy].level)]}
+              />
+              {fit_text(@preview.feasibility[plan.strategy].level)}
+            </p>
+            <p :if={plan.stretch != []} class="mt-1 text-xs text-base-content/75">
               {length(plan.stretch)} stretch {if length(plan.stretch) == 1, do: "goal", else: "goals"} for later
             </p>
           </button>
         </div>
 
-        <div class="alert alert-info alert-soft text-sm" id="recommendation">
-          <.icon name="hero-light-bulb" class="size-5" />
-          <span>
-            <strong>{strategy_name(@preview.recommendation.strategy)}</strong>
-            is recommended: {@preview.recommendation.reason}
-          </span>
-        </div>
+        <.recommendation_box
+          plan={@plan}
+          recommended={@recommended}
+          reason={@preview.recommendation.reason}
+        />
 
-        <.feasibility_alert :if={@feasibility} feasibility={@feasibility} profile={@profile} />
+        <.feasibility_alert
+          :if={@feasibility}
+          feasibility={@feasibility}
+          profile={@profile}
+          plan={@plan}
+        />
 
         <div :if={@plan && @plan.steps != []} id="plan-preview">
           <div class="mb-2 flex items-center justify-between">
@@ -1199,8 +1211,83 @@ defmodule SkillPathWeb.PathComponents do
     """
   end
 
+  attr :plan, :map, default: nil, doc: "the plan being looked at"
+  attr :recommended, :map, default: nil
+  attr :reason, :string, required: true
+
+  # Follows the selected plan: confirms it when it is the recommended one,
+  # otherwise says how it differs from the recommended one and offers it.
+  defp recommendation_box(%{plan: %{strategy: same}, recommended: %{strategy: same}} = assigns) do
+    ~H"""
+    <div class="alert alert-info alert-soft text-sm" id="recommendation" role="status">
+      <.icon name="hero-light-bulb" class="size-5" />
+      <span><strong>Recommended for you.</strong> {@reason}</span>
+    </div>
+    """
+  end
+
+  defp recommendation_box(%{plan: %{}, recommended: %{}} = assigns) do
+    assigns = assign(assigns, :versus, Comparison.versus(assigns.plan, assigns.recommended))
+
+    ~H"""
+    <div class="alert alert-info alert-soft text-sm" id="recommendation" role="status">
+      <.icon name="hero-light-bulb" class="size-5" />
+      <span class="flex-1">
+        {strategy_name(@plan.strategy)} {versus_text(@versus)} than {strategy_name(
+          @recommended.strategy
+        )}, which is
+        recommended: {@reason}
+      </span>
+      <button
+        type="button"
+        class="btn btn-sm"
+        phx-click="select_strategy"
+        phx-value-strategy={@recommended.strategy}
+        id="view-recommended"
+      >
+        See {strategy_name(@recommended.strategy)}
+      </button>
+    </div>
+    """
+  end
+
+  defp recommendation_box(assigns), do: ~H""
+
+  defp versus_text(%{finish_days: days, minutes: minutes}) do
+    finish =
+      cond do
+        days > 0 -> "finishes #{days_text(days)} later"
+        days < 0 -> "finishes #{days_text(-days)} sooner"
+        true -> "finishes on the same day"
+      end
+
+    study =
+      cond do
+        minutes > 0 -> "takes #{duration_text(minutes)} more study"
+        minutes < 0 -> "takes #{duration_text(-minutes)} less study"
+        true -> "takes the same study time"
+      end
+
+    "#{finish} and #{study}"
+  end
+
+  defp days_text(1), do: "1 day"
+  defp days_text(days) when days < 14, do: "#{days} days"
+  defp days_text(days) when days < 61, do: "#{round(days / 7)} weeks"
+  defp days_text(days), do: "#{round(days / 30)} months"
+
+  defp fit_icon(:ok), do: "hero-check-circle-mini"
+  defp fit_icon(_level), do: "hero-exclamation-triangle-mini"
+  defp fit_class(:ok), do: "text-success"
+  defp fit_class(:warning), do: "text-warning"
+  defp fit_class(:alert), do: "text-error"
+  defp fit_text(:ok), do: "Fits your time"
+  defp fit_text(:warning), do: "Long at your pace"
+  defp fit_text(:alert), do: "Misses your deadline"
+
   attr :feasibility, :map, required: true
   attr :profile, :map, required: true
+  attr :plan, :map, default: nil
 
   defp feasibility_alert(assigns) do
     ~H"""
@@ -1222,7 +1309,9 @@ defmodule SkillPathWeb.PathComponents do
       />
       <div>
         <p>
-          <strong>{feasibility_title(@feasibility.level)}</strong>
+          <strong>{@plan && strategy_name(@plan.strategy) <> ": "}{feasibility_title(
+            @feasibility.level
+          )}</strong>
           {@feasibility.message}
         </p>
       </div>

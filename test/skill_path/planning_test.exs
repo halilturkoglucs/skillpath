@@ -4,6 +4,7 @@ defmodule SkillPath.PlanningTest do
   alias SkillPath.Catalog
   alias SkillPath.Planning
   alias SkillPath.Planning.PathDiff
+  alias SkillPath.Planning.PathStep
   alias SkillPath.Profiles
 
   setup do
@@ -48,6 +49,46 @@ defmodule SkillPath.PlanningTest do
   end
 
   describe "learning paths" do
+    test "switching plans keeps finished steps, and time logged on steps both plans share", %{profile: profile} do
+      tree = Catalog.tree()
+      %{plans: plans} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree, ~D[2026-11-01])
+      fastest = Enum.find(plans, &(&1.strategy == :fastest))
+      {:ok, path} = Planning.start_path(profile, fastest, nil, ~D[2026-11-01])
+
+      [first, second | _rest] = path.steps
+      {:ok, _} = Planning.complete_step(profile, path, first.id, 90, ~D[2026-11-05])
+      {:ok, _} = Planning.log_minutes(path, second.id, 25, "halfway", ~U[2026-11-06 18:00:00Z])
+
+      # The other plan, built after the first step raised the profile's level.
+      profile = Profiles.get_profile!(profile.id)
+      %{plans: plans} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree, ~D[2026-11-10])
+      key = &PathStep.key/1
+
+      other =
+        Enum.find(plans, &(&1.strategy != :fastest and Enum.any?(&1.steps, fn step -> key.(step) == key.(second) end)))
+
+      assert other, "another plan shares the second step"
+      {:ok, switched} = Planning.start_path(profile, other, nil, ~D[2026-11-10])
+
+      [kept | rest] = switched.steps
+      assert {kept.title, kept.status, kept.actual_minutes, kept.position} == {first.title, :done, 90, 1}
+      assert switched.started_on == ~D[2026-11-01], "finished work keeps the original start date"
+      refute Enum.any?(rest, &(key.(&1) == key.(first)))
+
+      shared = Enum.find(rest, &(key.(&1) == key.(second)))
+      assert shared.logged_minutes == 25
+      assert [%{note: "halfway"}] = Planning.step_sessions(switched, shared.id)
+    end
+
+    test "edge case: switching with nothing finished starts fresh today", %{profile: profile} do
+      tree = Catalog.tree()
+      %{plans: [a, b | _]} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree, ~D[2026-11-01])
+      {:ok, _path} = Planning.start_path(profile, a, nil, ~D[2026-11-01])
+      {:ok, switched} = Planning.start_path(profile, b, nil, ~D[2026-11-10])
+      assert switched.started_on == ~D[2026-11-10]
+      assert Enum.all?(switched.steps, &(&1.status == :todo and &1.logged_minutes == 0))
+    end
+
     test "previews three plans and recommends one", %{profile: profile} do
       tree = Catalog.tree()
       preview = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree, ~D[2026-12-07])

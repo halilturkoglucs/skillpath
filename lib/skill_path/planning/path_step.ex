@@ -47,7 +47,8 @@ defmodule SkillPath.Planning.PathStep do
       :status,
       :completed_on,
       :actual_minutes,
-      :logged_minutes
+      :logged_minutes,
+      :study_plan
     ])
     |> validate_required([:position, :title, :kind, :from_level, :to_level, :minutes])
     |> validate_number(:minutes, greater_than: 0)

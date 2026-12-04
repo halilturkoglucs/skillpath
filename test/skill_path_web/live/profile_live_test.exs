@@ -132,10 +132,18 @@ defmodule SkillPathWeb.ProfileLiveTest do
       add_goal(view, "elixir_backend")
       open_tab(view, "path")
       assert has_element?(view, "#plan-options #plan-project")
-      assert has_element?(view, "#recommendation", "recommended")
+      assert has_element?(view, "#recommendation", "Recommended for you")
+      assert has_element?(view, "#feasibility", "Fastest to job-ready")
+      assert has_element?(view, "#plan-fit-foundations")
 
+      # Another plan: the box compares it with the recommended one and offers the way back.
       view |> element("#plan-foundations") |> render_click()
       assert has_element?(view, "#plan-preview", "Foundations first: first steps")
+      assert has_element?(view, "#recommendation", "than Fastest to job-ready")
+      assert has_element?(view, "#feasibility", "Foundations first")
+      view |> element("#view-recommended") |> render_click()
+      assert has_element?(view, "#plan-preview", "Fastest to job-ready: first steps")
+      view |> element("#plan-foundations") |> render_click()
 
       view |> element("#start-path") |> render_click()
       assert has_element?(view, "#active-path", "Your path: Foundations first")

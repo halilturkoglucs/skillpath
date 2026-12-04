@@ -96,20 +96,29 @@ defmodule SkillPath.Planning do
     |> Repo.one()
   end
 
-  @doc "Starts a plan as the active path, archiving any previous one."
+  @doc """
+  Starts a plan as the active path, archiving any previous one.
+
+  Switching keeps what was done: the old path's finished steps come first,
+  unchanged, and the plan's steps they cover are left out; a step both
+  paths share keeps its logged time, notes and study plan, and the
+  sessions of carried steps move along. With finished work the path keeps
+  its original start date, so progress still compares against the right
+  schedule. Steps the learner deleted stay deleted.
+  """
   @spec start_path(Profile.t(), Plan.t(), String.t() | nil, Date.t()) ::
           {:ok, LearningPath.t()} | {:error, Ecto.Changeset.t()}
   def start_path(%Profile{} = profile, %Plan{} = plan, reason \\ nil, today \\ Date.utc_today()) do
+    previous = active_path(profile)
+    {carried, steps} = carry_over(previous, plan.steps)
+
     attrs = %{
       strategy: plan.strategy,
       reason: reason,
       minutes_per_day: profile.minutes_per_day,
       days_per_week: profile.days_per_week,
-      started_on: today,
-      steps:
-        plan.steps
-        |> Enum.with_index(1)
-        |> Enum.map(fn {step, position} -> step |> Map.from_struct() |> Map.put(:position, position) end)
+      started_on: if(Enum.any?(carried, &finished?/1), do: previous.started_on, else: today),
+      steps: steps |> Enum.with_index(1) |> Enum.map(fn {step, position} -> Map.put(step, :position, position) end)
     }
 
     archive_active = from(p in LearningPath, where: p.profile_id == ^profile.id and p.status == :active)
@@ -117,11 +126,63 @@ defmodule SkillPath.Planning do
     Repo.transaction(fn ->
       Repo.update_all(archive_active, set: [status: :archived])
 
-      case Repo.insert(LearningPath.changeset(%LearningPath{profile_id: profile.id}, attrs)) do
-        {:ok, path} -> Repo.preload(path, [:steps, :revisions])
-        {:error, changeset} -> Repo.rollback(changeset)
+      dismissed = if previous, do: previous.dismissed_steps, else: []
+
+      case Repo.insert(LearningPath.changeset(%LearningPath{profile_id: profile.id, dismissed_steps: dismissed}, attrs)) do
+        {:ok, path} ->
+          move_sessions(carried, path)
+          Repo.preload(path, [:steps, :revisions])
+
+        {:error, changeset} ->
+          Repo.rollback(changeset)
       end
     end)
+  end
+
+  @carried_fields [:status, :completed_on, :actual_minutes, :logged_minutes, :notes, :study_plan]
+
+  # Finished steps of the old path first, then the plan's steps not already
+  # finished; a plan step matching an old step with time logged keeps it.
+  # Returns the old steps whose work moves, and the new steps as attribute maps.
+  defp carry_over(nil, plan_steps), do: {[], Enum.map(plan_steps, &Map.from_struct/1)}
+
+  defp carry_over(%LearningPath{steps: old_steps, dismissed_steps: dismissed}, plan_steps) do
+    finished = old_steps |> Enum.filter(&finished?/1) |> Enum.sort_by(& &1.position)
+    finished_keys = MapSet.new(finished, &PathStep.key/1)
+    started = Map.new(Enum.filter(old_steps, &(&1.status == :todo and &1.logged_minutes > 0)), &{PathStep.key(&1), &1})
+    dismissed = MapSet.new(dismissed)
+
+    fresh =
+      plan_steps
+      |> Enum.reject(&(MapSet.member?(finished_keys, PathStep.key(&1)) or MapSet.member?(dismissed, PathStep.key(&1))))
+      |> Enum.map(fn step -> {Map.get(started, PathStep.key(step)), Map.from_struct(step)} end)
+
+    carried = finished ++ for {%PathStep{} = old, _attrs} <- fresh, do: old
+    finished_attrs = Enum.map(finished, &(&1 |> step_attrs() |> Map.merge(Map.take(&1, @carried_fields))))
+
+    fresh_attrs =
+      Enum.map(fresh, fn {old, attrs} -> if old, do: Map.merge(attrs, Map.take(old, @carried_fields)), else: attrs end)
+
+    {carried, finished_attrs ++ fresh_attrs}
+  end
+
+  defp finished?(%PathStep{status: status}), do: status in [:done, :skipped]
+
+  defp step_attrs(step),
+    do: Map.take(step, [:title, :kind, :skill_ids, :from_level, :to_level, :minutes, :serves, :notes])
+
+  defp move_sessions([], _path), do: :ok
+
+  defp move_sessions(carried, path) do
+    new_ids = Map.new(path.steps, &{PathStep.key(&1), &1.id})
+
+    for old <- carried, new_id = new_ids[PathStep.key(old)] do
+      Repo.update_all(from(s in StudySession, where: s.path_step_id == ^old.id),
+        set: [path_step_id: new_id, learning_path_id: path.id]
+      )
+    end
+
+    :ok
   end
 
   ## Progress
