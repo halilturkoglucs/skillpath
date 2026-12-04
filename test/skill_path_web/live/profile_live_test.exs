@@ -230,10 +230,22 @@ defmodule SkillPathWeb.ProfileLiveTest do
       add_goal(view, "rust_systems")
       open_tab(view, "path")
       assert has_element?(view, "#path-changes", "new")
+
+      # Asking for advice explains the change and the pace, with actions to take (AI offline: rules).
+      view |> element("#explain-path") |> render_click()
+      render_async(view)
+      assert has_element?(view, "#path-advice", "goals or skills changed")
+      assert has_element?(view, "#path-advice", "behind")
+      assert has_element?(view, "#advice-status-fallback")
+      view |> element("#advice-replan") |> render_click()
+      assert has_element?(view, "#confirm-modal", "Update your path?")
+      view |> element("#confirm-cancel") |> render_click()
+
       view |> element("#replan") |> render_click()
       assert has_element?(view, "#confirm-modal", "Update your path?")
       view |> form("#confirm-form") |> render_submit()
       refute has_element?(view, "#path-changes")
+      refute has_element?(view, "#path-advice"), "advice about the old path is cleared"
       assert has_element?(view, "#path-revisions", "Path changes (1)")
       assert has_element?(view, "#active-steps", "took 1 h 30 min")
     end

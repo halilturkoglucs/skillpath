@@ -11,6 +11,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
   import SkillPathWeb.ProfileComponents
 
   alias SkillPath.AI.Jobs.GoalTargets
+  alias SkillPath.AI.Jobs.PathAdvice
   alias SkillPath.AI.Jobs.StepCoach
   alias SkillPath.Catalog
   alias SkillPath.Catalog.Tree
@@ -67,6 +68,11 @@ defmodule SkillPathWeb.ProfileLive.Show do
   def handle_info({:ai_event, key, event}, socket), do: {:noreply, put_ai_event(socket, key, event)}
 
   @impl true
+  def handle_async({:ai, :advice}, result, socket) do
+    {_advice, _source, socket} = finish_ai(socket, :advice, result)
+    {:noreply, socket}
+  end
+
   def handle_async({:ai, {:targets, goal_id} = key}, result, socket) do
     {targets, _source, socket} = finish_ai(socket, key, result)
 
@@ -188,6 +194,14 @@ defmodule SkillPathWeb.ProfileLive.Show do
       skill -> put_goal_target(socket, Integer.to_string(skill.id), parse_level(level))
     end
   end
+
+  def handle_event("explain_path", _params, %{assigns: %{active_path: %{}}} = socket) do
+    %{progress: progress, changes: changes, profile: profile} = socket.assigns
+    input = PathAdvice.input(progress, changes.diff, profile)
+    {:noreply, start_ai(socket, :advice, PathAdvice, input, profile_id: profile.id)}
+  end
+
+  def handle_event("explain_path", _params, socket), do: {:noreply, socket}
 
   def handle_event("suggest_targets_ai", _params, socket) do
     case editing_goal(socket) do
@@ -1064,6 +1078,8 @@ defmodule SkillPathWeb.ProfileLive.Show do
     plan_goal = Profiles.plan_goal(profile)
 
     socket
+    # Advice describes the path as it was; any change makes it stale.
+    |> clear_ai(:advice)
     |> assign(:page_title, profile.name)
     |> assign(:profile, profile)
     |> assign(:plan_goal, plan_goal)

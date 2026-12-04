@@ -240,6 +240,8 @@ defmodule SkillPathWeb.PathComponents do
 
         <.changes_banner diff={@changes.diff} />
 
+        <.path_advice ai={@ai[:advice]} />
+
         <div class="grid gap-4 lg:grid-cols-5">
           <div class="lg:col-span-3">
             <h3 class="mb-2 font-semibold">All steps</h3>
@@ -1066,6 +1068,65 @@ defmodule SkillPathWeb.PathComponents do
     """
   end
 
+  attr :ai, :map, default: nil
+
+  # "How am I doing?": the AI (or the rules) reads progress and pending changes.
+  defp path_advice(assigns) do
+    ~H"""
+    <div class="space-y-2" id="path-advice-box">
+      <button
+        type="button"
+        class="btn btn-sm btn-outline btn-primary"
+        phx-click="explain_path"
+        id="explain-path"
+        disabled={match?(%{state: :running}, @ai)}
+      >
+        <.icon name="hero-sparkles" class="size-4" /> How am I doing?
+      </button>
+      <.ai_status id="advice-status" status={@ai} label="advice on your path" retry="explain_path" />
+      <div
+        :if={match?(%{state: :done, value: %{}}, @ai)}
+        class="rounded-box border border-primary/40 bg-primary/5 p-3 text-sm"
+        id="path-advice"
+        role="status"
+      >
+        <p>{@ai.value.summary}</p>
+        <ul class="mt-2 space-y-1">
+          <li :for={action <- @ai.value.actions} class="flex flex-wrap items-center gap-2">
+            <.icon name={advice_icon(action.kind)} class="size-4 shrink-0" />
+            <span class="flex-1">{action.text}</span>
+            <button
+              :if={action.kind == :replan}
+              type="button"
+              class="btn btn-xs btn-primary"
+              phx-click="ask_confirm"
+              phx-value-action="replan"
+              id="advice-replan"
+            >
+              Update my path
+            </button>
+            <button
+              :if={action.kind == :resume}
+              type="button"
+              class="btn btn-xs btn-primary"
+              phx-click="resume_path"
+              id="advice-resume"
+            >
+              Resume
+            </button>
+          </li>
+        </ul>
+      </div>
+    </div>
+    """
+  end
+
+  defp advice_icon(:replan), do: "hero-arrows-right-left"
+  defp advice_icon(:resume), do: "hero-play"
+  defp advice_icon(:more_time), do: "hero-clock"
+  defp advice_icon(:less_time), do: "hero-clock"
+  defp advice_icon(:keep_going), do: "hero-check"
+
   attr :diff, :map, required: true
 
   defp changes_banner(assigns) do
@@ -1082,18 +1143,9 @@ defmodule SkillPathWeb.PathComponents do
           <strong>Your goals, skills or gaps changed since this path was built.</strong>
           Re-planning keeps every finished step.
         </p>
-        <p :if={@diff.added != []}>
-          + {length(@diff.added)} new: {@diff.added |> Enum.take(4) |> Enum.map_join("; ", & &1.title)}{if length(
-                                                                                                             @diff.added
-                                                                                                           ) >
-                                                                                                             4,
-                                                                                                           do:
-                                                                                                             "…"}
-        </p>
+        <p :if={@diff.added != []}>+ {length(@diff.added)} new: {titles(@diff.added)}</p>
         <p :if={@diff.removed != []}>
-          − {length(@diff.removed)} no longer needed: {@diff.removed
-          |> Enum.take(4)
-          |> Enum.map_join("; ", & &1.title)}{if length(@diff.removed) > 4, do: "…"}
+          − {length(@diff.removed)} no longer needed: {titles(@diff.removed)}
         </p>
       </div>
       <button
@@ -1107,6 +1159,11 @@ defmodule SkillPathWeb.PathComponents do
       </button>
     </div>
     """
+  end
+
+  defp titles(steps) do
+    shown = steps |> Enum.take(4) |> Enum.map_join("; ", & &1.title)
+    if length(steps) > 4, do: shown <> "…", else: shown
   end
 
   defp drift_icon(:behind), do: "hero-exclamation-triangle"
