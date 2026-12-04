@@ -30,6 +30,7 @@ defmodule SkillPathWeb.PathComponents do
   attr :skill_names, :map, required: true
   attr :has_active?, :boolean, required: true
   attr :profile, :map, required: true
+  attr :current, :atom, default: nil, doc: "the active path's strategy, if any"
   attr :framed, :boolean, default: true, doc: "false inside a collapse that already has the title and border"
 
   def plans_card(assigns) do
@@ -75,11 +76,20 @@ defmodule SkillPathWeb.PathComponents do
           >
             <div class="flex items-center justify-between gap-2">
               <span class="font-semibold">{strategy_name(plan.strategy)}</span>
-              <span
-                :if={plan.strategy == @preview.recommendation.strategy}
-                class="badge badge-sm badge-primary"
-              >
-                Recommended
+              <span class="flex flex-wrap justify-end gap-1">
+                <span
+                  :if={plan.strategy == @current}
+                  class="badge badge-sm badge-success"
+                  id={"current-#{plan.strategy}"}
+                >
+                  Your path
+                </span>
+                <span
+                  :if={plan.strategy == @preview.recommendation.strategy}
+                  class="badge badge-sm badge-primary"
+                >
+                  Recommended
+                </span>
               </span>
             </div>
             <p class="mt-1 text-xs text-base-content/80">{blurb(plan.strategy)}</p>

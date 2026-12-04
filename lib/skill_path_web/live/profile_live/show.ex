@@ -645,7 +645,11 @@ defmodule SkillPathWeb.ProfileLive.Show do
 
     case Planning.start_path(profile, plan, reason) do
       {:ok, _path} ->
-        {:noreply, socket |> put_flash(:info, "Path started. Your first step is ready.") |> load_profile(profile.id)}
+        {:noreply,
+         socket
+         |> assign(:selected_strategy, strategy)
+         |> put_flash(:info, "Path started. Your first step is ready.")
+         |> load_profile(profile.id)}
 
       {:error, changeset} ->
         {:noreply, put_flash(socket, :error, "Could not start the path: #{error_text(changeset)}")}
@@ -1204,7 +1208,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
     |> assign(:week, if(active_path, do: Planning.week_summary(active_path), else: %{sessions: 0, minutes: 0}))
     |> assign(:changes, active_path && Planning.path_changes(active_path, profile, gaps, socket.assigns.tree))
     |> assign(:step_positions, step_positions(active_path))
-    |> update(:selected_strategy, &(&1 || preview.recommendation.strategy))
+    |> update(:selected_strategy, &(&1 || (active_path && active_path.strategy) || preview.recommendation.strategy))
   end
 
   # The step shown in the right-hand pane: the one the learner picked, or
@@ -1423,6 +1427,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
             <.plans_card
               preview={@preview}
               selected={@selected_strategy}
+              current={@active_path.strategy}
               minutes_per_day={@profile.minutes_per_day}
               deadline={@profile.deadline}
               labels={@labels}

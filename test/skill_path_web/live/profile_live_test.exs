@@ -147,6 +147,8 @@ defmodule SkillPathWeb.ProfileLiveTest do
 
       view |> element("#start-path") |> render_click()
       assert has_element?(view, "#active-path", "Your path: Foundations first")
+      assert has_element?(view, "#plan-foundations[aria-pressed=true]")
+      assert has_element?(view, "#current-foundations", "Your path")
       assert has_element?(view, "#switch-plans summary", "Compare or switch plans")
       # Inside the collapse the plans sit flat: no second card or title.
       assert has_element?(view, "#switch-plans #plan-options")
