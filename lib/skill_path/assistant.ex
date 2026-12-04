@@ -35,7 +35,12 @@ defmodule SkillPath.Assistant do
   @kinds Map.new(Enum.uniq(Enum.concat(Map.values(@allowed))), &{Atom.to_string(&1), &1})
 
   @type section :: :profile | :goals | :gaps | :path
-  @type context :: %{profile: Profiles.Profile.t(), index: map(), path: Planning.LearningPath.t() | nil}
+  @type context :: %{
+          profile: Profiles.Profile.t(),
+          index: map(),
+          path: Planning.LearningPath.t() | nil,
+          gaps: [String.t()]
+        }
   @type proposal :: %{actions: [Action.t()], rejected: [String.t()]}
 
   @doc "The tabs that have an assistant, by the name the page sends."
@@ -68,10 +73,19 @@ defmodule SkillPath.Assistant do
   @spec per_hour() :: pos_integer()
   def per_hour, do: @per_hour
 
-  @doc "What resolving needs: the profile (skills and goals loaded), a catalog name index and the active path."
+  @doc """
+  What resolving needs: the profile (skills and goals loaded), a catalog
+  name index, the active path, and the names of the skills still to learn
+  (so the AI can name gaps exactly).
+  """
   @spec context(Profiles.Profile.t()) :: context()
   def context(profile) do
-    %{profile: profile, index: Catalog.name_index(Catalog.list_skills()), path: Planning.active_path(profile)}
+    %{
+      profile: profile,
+      index: Catalog.name_index(Catalog.list_skills()),
+      path: Planning.active_path(profile),
+      gaps: Enum.map(Planning.gap_analysis(profile).gaps, & &1.skill.name)
+    }
   end
 
   @doc """

@@ -47,11 +47,12 @@ defmodule SkillPath.AI.Jobs.Command do
       "only exact skill names from their profile or well-known technologies, and at most 6 actions. " <>
       "If the request is unclear or not possible with these actions, return no actions and a short message " <>
       "saying what you need or what they can do instead. Nothing changes until the learner confirms, so the " <>
-      "message describes what you propose (\"I suggest…\"), never says a change is done.\n" <> Job.data_rule()
+      "message describes what you propose (\"I suggest…\"), never says a change is done. Keep the message to " <>
+      "one or two short sentences.\n" <> Job.data_rule()
   end
 
   @impl true
-  def prompt(%{section: section, text: text, context: %{profile: profile, path: path}}) do
+  def prompt(%{section: section, text: text, context: %{profile: profile, path: path, gaps: gaps}}) do
     """
     Tab: #{section}. Actions allowed here (kind: fields):
     #{Enum.map_join(Assistant.allowed(section), "\n", &"- #{&1}: #{@fields[&1]}")}
@@ -59,6 +60,7 @@ defmodule SkillPath.AI.Jobs.Command do
 
     Their skills: #{skills_text(profile)}
     Their open goals: #{goals_text(profile)}
+    Skills still to learn (their gaps): #{if gaps == [], do: "none", else: Enum.join(gaps, ", ")}
     Ready-made goal keys: #{Enum.map_join(GoalTemplates.all(), ", ", &"#{&1.key} (#{&1.title})")}
     Time: #{profile.minutes_per_day} min a day, #{profile.days_per_week} days a week. Path: #{path_text(path)}.
 
@@ -94,7 +96,7 @@ defmodule SkillPath.AI.Jobs.Command do
   @impl true
   def cast(answer, input) do
     proposal = Assistant.resolve(Cast.list(answer["actions"]), input.section, input.context)
-    message = Cast.text(answer["message"], 300)
+    message = answer["message"] |> Cast.text(400) |> whole_sentences(300)
 
     case {proposal.actions, message} do
       {[], nil} -> {:error, "no usable actions"}
@@ -108,6 +110,19 @@ defmodule SkillPath.AI.Jobs.Command do
     |> Rules.parse(input.section)
     |> Assistant.resolve(input.section, input.context)
     |> Map.put(:message, nil)
+  end
+
+  # Cuts a long message at the last full sentence within `max`, never mid-word.
+  defp whole_sentences(nil, _max), do: nil
+  defp whole_sentences(text, max) when byte_size(text) <= max, do: text
+
+  defp whole_sentences(text, max) do
+    head = String.slice(text, 0, max)
+
+    case Regex.run(~r/^.*[.!?](?=\s|$)/s, head) do
+      [sentences] -> sentences
+      nil -> String.replace(head, ~r/\s+\S*$/, "") <> "…"
+    end
   end
 
   defp skills_text(%{skills: []}), do: "none yet"

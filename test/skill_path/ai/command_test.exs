@@ -21,6 +21,7 @@ defmodule SkillPath.AI.CommandTest do
     assert prompt =~ "<learner_text>"
     assert prompt =~ "Elixir backend developer"
     assert Command.system_prompt() =~ "never says a change is done"
+    assert prompt =~ "their gaps"
   end
 
   test "edge case: the learner's text is cut to the cap", %{input: input} do
@@ -50,6 +51,11 @@ defmodule SkillPath.AI.CommandTest do
 
     assert {:ok, %{actions: [], message: "Which skills?"}} =
              Command.cast(%{"message" => "Which skills?"}, input.(:gaps, "x"))
+  end
+
+  test "edge case: a long message is cut at a whole sentence", %{input: input} do
+    long = "First sentence here. " <> String.duplicate("word ", 80) <> "end."
+    assert {:ok, %{message: "First sentence here."}} = Command.cast(%{"message" => long}, input.(:gaps, "x"))
   end
 
   test "the fallback reads the same command with rules", %{input: input} do
