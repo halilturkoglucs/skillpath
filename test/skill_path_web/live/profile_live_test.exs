@@ -139,7 +139,11 @@ defmodule SkillPathWeb.ProfileLiveTest do
 
       view |> element("#start-path") |> render_click()
       assert has_element?(view, "#active-path", "Your path: Foundations first")
-      assert has_element?(view, "#plans-card", "Compare or switch plans")
+      assert has_element?(view, "#switch-plans summary", "Compare or switch plans")
+      # Inside the collapse the plans sit flat: no second card or title.
+      assert has_element?(view, "#switch-plans #plan-options")
+      refute has_element?(view, "#switch-plans #plans-title")
+      refute has_element?(view, "#switch-plans .card")
     end
 
     test "learning path: a tampered strategy falls back safely", %{view: view} do

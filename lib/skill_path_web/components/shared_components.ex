@@ -406,7 +406,11 @@ defmodule SkillPathWeb.SharedComponents do
         </ul>
       </div>
     </div>
-    <details id={@id} class="text-xs text-base-content/80">
+    <details
+      id={@id}
+      class="text-xs text-base-content/80"
+      phx-mounted={JS.ignore_attributes(["open"])}
+    >
       <summary class="flex cursor-pointer list-none flex-wrap items-center gap-2">
         <span
           :if={@status.source == :ai}

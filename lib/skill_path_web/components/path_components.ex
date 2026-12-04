@@ -29,6 +29,7 @@ defmodule SkillPathWeb.PathComponents do
   attr :skill_names, :map, required: true
   attr :has_active?, :boolean, required: true
   attr :profile, :map, required: true
+  attr :framed, :boolean, default: true, doc: "false inside a collapse that already has the title and border"
 
   def plans_card(assigns) do
     plan = Enum.find(assigns.preview.plans, &(&1.strategy == assigns.selected))
@@ -40,12 +41,13 @@ defmodule SkillPathWeb.PathComponents do
 
     ~H"""
     <section
-      class="card bg-base-100 border border-base-300"
+      class={[@framed && "card bg-base-100 border border-base-300"]}
       id="plans-card"
-      aria-labelledby="plans-title"
+      aria-labelledby={@framed && "plans-title"}
+      aria-label={!@framed && "Compare or switch plans"}
     >
-      <div class="card-body">
-        <h2 class="card-title text-base" id="plans-title">
+      <div class={["flex flex-col gap-4", @framed && "card-body"]}>
+        <h2 :if={@framed} class="card-title text-base" id="plans-title">
           <.icon name="hero-map" class="size-5" />
           {if @has_active?, do: "Compare or switch plans", else: "Choose your learning path"}
         </h2>
@@ -64,7 +66,7 @@ defmodule SkillPathWeb.PathComponents do
             phx-value-strategy={plan.strategy}
             aria-pressed={to_string(plan.strategy == @selected)}
             class={[
-              "rounded-box border p-4 text-left transition hover:border-primary",
+              "flex flex-col justify-start rounded-box border p-4 text-left transition hover:border-primary",
               plan.strategy == @selected && "border-primary ring-2 ring-primary/30",
               plan.strategy != @selected && "border-base-300"
             ]}
@@ -98,7 +100,7 @@ defmodule SkillPathWeb.PathComponents do
               </dd>
             </dl>
             <p :if={plan.stretch != []} class="mt-2 text-xs text-base-content/75">
-              {length(plan.stretch)} stretch goals for later
+              {length(plan.stretch)} stretch {if length(plan.stretch) == 1, do: "goal", else: "goals"} for later
             </p>
           </button>
         </div>
@@ -274,7 +276,11 @@ defmodule SkillPathWeb.PathComponents do
           </div>
         </div>
 
-        <details class="collapse collapse-arrow border border-base-300" id="path-settings">
+        <details
+          class="collapse collapse-arrow border border-base-300"
+          id="path-settings"
+          phx-mounted={JS.ignore_attributes(["open"])}
+        >
           <summary class="collapse-title text-sm">Path settings and history</summary>
           <div class="collapse-content space-y-3 text-sm">
             <form

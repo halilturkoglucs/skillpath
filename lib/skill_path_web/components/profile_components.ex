@@ -689,7 +689,11 @@ defmodule SkillPathWeb.ProfileComponents do
             <button class="btn btn-sm btn-primary">Add</button>
           </form>
 
-          <details class="collapse collapse-arrow border border-base-300" id="custom-goal">
+          <details
+            class="collapse collapse-arrow border border-base-300"
+            id="custom-goal"
+            phx-mounted={JS.ignore_attributes(["open"])}
+          >
             <summary class="collapse-title text-sm">Or describe your own goal</summary>
             <div class="collapse-content">
               <.form

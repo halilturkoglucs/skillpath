@@ -241,7 +241,7 @@ defmodule SkillPathWeb.AILive do
                     <td>{run.provider || "Rules"}</td>
                     <td>
                       <span :if={run.attempts == []}>–</span>
-                      <details :if={run.attempts != []}>
+                      <details :if={run.attempts != []} phx-mounted={JS.ignore_attributes(["open"])}>
                         <summary class="cursor-pointer">{length(run.attempts)}</summary>
                         <ol class="mt-1 space-y-0.5 text-xs">
                           <li :for={attempt <- run.attempts}>

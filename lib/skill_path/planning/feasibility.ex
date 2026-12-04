@@ -64,7 +64,7 @@ defmodule SkillPath.Planning.Feasibility do
         }
 
       true ->
-        %{level: :ok, message: "Realistic: you finish in about #{duration(days)}.", suggested_minutes: nil}
+        %{level: :ok, message: "You finish in about #{duration(days)}.", suggested_minutes: nil}
     end
   end
 

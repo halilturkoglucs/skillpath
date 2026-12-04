@@ -192,6 +192,7 @@ defmodule SkillPathWeb.GapComponents do
           :if={@result.met != []}
           class="collapse collapse-arrow border border-base-300"
           id="met-list"
+          phx-mounted={JS.ignore_attributes(["open"])}
         >
           <summary class="collapse-title text-sm">Already covered ({length(@result.met)})</summary>
           <div class="collapse-content flex flex-wrap gap-2">

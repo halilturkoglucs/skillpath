@@ -1414,6 +1414,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
           :if={@active_path && @gaps.gaps != []}
           class="collapse collapse-arrow border border-base-300"
           id="switch-plans"
+          phx-mounted={JS.ignore_attributes(["open"])}
         >
           <summary class="collapse-title text-sm font-medium">Compare or switch plans</summary>
           <div class="collapse-content">
@@ -1426,6 +1427,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
               skill_names={@skill_names}
               has_active?={true}
               profile={@profile}
+              framed={false}
             />
           </div>
         </details>
