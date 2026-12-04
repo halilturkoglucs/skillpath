@@ -27,7 +27,7 @@ Updated with every feature commit. Full plan: [`docs/plan.md`](docs/plan.md).
 |---|---|
 | Skill catalog (kit graph + Elixir/Rust custom skills, aliases, search, tree traversal) | Done |
 | 1. Skill profile: profiles, several home stacks, daily minutes and days per week, skills with levels (search by name or alias, add custom skills) | Done (manual entry) |
-| 1. Onboarding: three-step setup (about you, AI follow-up questions, AI profile draft from your words or a pasted CV/LinkedIn/Proxify export), review checklist before saving | Done (AI with rule-based fallback); CSV and GitHub imports not started |
+| 1. Onboarding: three-step setup (about you, AI follow-up questions, AI profile draft), review checklist before saving; sources: your words, pasted text, up to 3 uploaded files (PDF incl. LinkedIn/Proxify export, Word, text, skills CSV), public GitHub repos; conflicts between sources shown | Done (AI with rule-based fallback, AI answers cached) |
 | Preferences ("what matters to you") and up to 3 goals merged into one combined goal; goals editable with their target skills, targets pre-filled from the goal's own words | Done (rule-based; AI reading of free text not started) |
 | 2. Gap analysis: grouped by area with prerequisites first, dependency panel per skill; missing and below-level skills, implied parent levels, home-stack credit, foundational prerequisites, transfer from sibling skills; remove, restore or add skills | Done (rule-based) |
 | 3. Learning path: three strategies (fastest, foundations first, learn by building), one recommended with a reason, time per step in daily sessions, finish date, realism check with a suggested daily time, start or switch a path (rescheduled when daily time changes) | Done (rule-based) |
@@ -47,7 +47,22 @@ Updated with every feature commit. Full plan: [`docs/plan.md`](docs/plan.md).
 
 ## Network and model calls
 
-Work in progress. This section will list every network or model call the service makes.
+The service needs no API key, token or other secret. It makes these outside calls:
+
+| Call | When | What is sent | If it fails |
+|---|---|---|---|
+| Local `claude` CLI (Claude Code, signed in by you) | AI features: onboarding questions and draft, step study plans, goal targets | The prompt: what you wrote or uploaded, and catalog skill names | Next provider, then the rule-based version; the page says why and what to do |
+| Local Ollama at `localhost:11434` | When Claude is unavailable | The same prompt; it stays on your machine | Rule-based version |
+| `GET https://api.github.com/users/<name>/repos` | Only when you give a GitHub name at onboarding | The user name; no token | Setup carries on without GitHub; the page says why |
+| Local `pdftotext` (Poppler, `brew install poppler`) | Reading an uploaded PDF | Nothing leaves the machine | Paste the text instead; the page says so |
+
+Uploaded files are read once and not stored. AI answers are cached in memory (not on disk) for an hour, keyed by the exact prompt, so going back and forward does not ask the AI again. Rule-based answers are never cached, and the cache is skipped while the chaos switch is on.
+
+## Next (outside this challenge's scope)
+
+- **Semantic caching:** reuse an AI answer when a new prompt *means* the same as a cached one (embedding similarity above a threshold), not only when it is identical. Needs an embedding model and a vector index, and care that a near match never returns another learner's answer.
+- Browser end-to-end tests for the JavaScript hooks (see `docs/testing.md`).
+- Reading frameworks from GitHub repos' manifests (`mix.exs`, `package.json`), not just languages and topics.
 
 ## Tests
 

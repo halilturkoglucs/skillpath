@@ -394,6 +394,7 @@ defmodule SkillPathWeb.SharedComponents do
           class="badge badge-sm border-primary/60 bg-primary/15 text-base-content"
         >
           <.icon name="hero-sparkles-mini" class="size-3" /> Written by AI · {@status.provider}
+          <span :if={@status[:cached?]}>· reused, same input as before</span>
         </span>
         <span :if={@status.source == :rules} class="badge badge-sm badge-ghost">
           <.icon name="hero-cog-6-tooth-mini" class="size-3" /> Rule-based

@@ -80,4 +80,55 @@ defmodule SkillPath.AI.RunnerTest do
     assert {:ok, %{chaos: "flaky"}} = AI.update_settings(%{chaos: "flaky"})
     assert {:error, _} = AI.update_settings(%{chaos: "explode"})
   end
+
+  describe "cache" do
+    setup do
+      start_supervised!({AI.Cache, name: :test_cache, ttl_ms: 60_000, max_entries: 3})
+
+      %{
+        cached: fn routes, about ->
+          AI.run(FollowUp, %{about: about}, routes: routes, settings: @on, cache: :test_cache)
+        end
+      }
+    end
+
+    test "the same input is answered from the cache, without calling the AI", %{cached: cached} do
+      first = cached.([{FakeProvider, {:answer, @good}}], "I write TypeScript.")
+      assert %{source: :ai, cached?: false} = first
+
+      # The provider is now offline: only the cache can answer.
+      again = cached.([{FakeProvider, :unavailable}], "I write TypeScript.")
+      assert %{source: :ai, cached?: true, value: value} = again
+      assert value == first.value
+      assert again.run.outcome == :cached
+    end
+
+    test "different input misses the cache", %{cached: cached} do
+      cached.([{FakeProvider, {:answer, @good}}], "I write TypeScript.")
+      assert %{source: :rules} = cached.([{FakeProvider, :unavailable}], "I write Go.")
+    end
+
+    test "rule-based answers are never cached, so trying again reaches the AI", %{cached: cached} do
+      assert %{source: :rules} = cached.([{FakeProvider, :unavailable}], "I write Rust.")
+      assert %{source: :ai, cached?: false} = cached.([{FakeProvider, {:answer, @good}}], "I write Rust.")
+    end
+
+    test "edge cases: entries expire, and the cache stays within its size" do
+      cache = start_supervised!({AI.Cache, name: :tiny_cache, ttl_ms: 0, max_entries: 2}, id: :tiny)
+      AI.Cache.put(cache, "a", 1)
+      assert AI.Cache.get(cache, "a") == :miss
+
+      cache = start_supervised!({AI.Cache, name: :small_cache, ttl_ms: 60_000, max_entries: 2}, id: :small)
+      for key <- ~w(a b c d), do: AI.Cache.put(cache, key, key)
+      assert AI.Cache.size(cache) <= 2
+      assert AI.Cache.get(cache, "d") == {:ok, "d"}
+    end
+
+    test "edge case: no cache running means no caching, not a crash" do
+      result =
+        AI.run(FollowUp, %{about: "x"}, routes: [{FakeProvider, {:answer, @good}}], settings: @on, cache: :not_started)
+
+      assert %{source: :ai, cached?: false} = result
+    end
+  end
 end

@@ -13,6 +13,7 @@ defmodule SkillPath.Application do
       {Ecto.Migrator, repos: Application.fetch_env!(:skill_path, :ecto_repos), skip: skip_migrations?()},
       {DNSCluster, query: Application.get_env(:skill_path, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: SkillPath.PubSub},
+      SkillPath.AI.Cache,
       # Start a worker by calling: SkillPath.Worker.start_link(arg)
       # {SkillPath.Worker, arg},
       # Start to serve requests, typically the last entry

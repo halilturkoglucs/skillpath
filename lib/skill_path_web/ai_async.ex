@@ -75,7 +75,7 @@ defmodule SkillPathWeb.AIAsync do
   @spec finish_ai(Socket.t(), term(), {:ok, map()} | {:exit, term()}) ::
           {term(), :ai | :rules, Socket.t()}
   def finish_ai(socket, key, {:ok, %{value: value, source: source} = result}) do
-    {value, source, done(socket, key, value, Map.take(result, [:source, :provider, :warnings, :last_error]))}
+    {value, source, done(socket, key, value, Map.take(result, [:source, :provider, :warnings, :last_error, :cached?]))}
   end
 
   def finish_ai(socket, key, {:exit, _reason}) do

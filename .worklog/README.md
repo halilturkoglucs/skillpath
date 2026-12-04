@@ -34,8 +34,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 ### D2. SQLite instead of Postgres
 
 - **When:** day 1 · **Area:** data
-- **Context:** judges run the service on their own machine, which may not have Postgres.
-- **Options considered:** Postgres (Phoenix default); SQLite via `ecto_sqlite3`.
+- **Context:** judges run the service on their own machine, which may not have Postgres. Options: Postgres (Phoenix default); SQLite via `ecto_sqlite3`.
 - **Choice:** SQLite.
 - **Why:** `mix setup` works with no database server to install. The data is small and single-user. Trade-off: no Postgres-only features.
 - **Agent's role:** the agent chose SQLite while generating the app; I kept it.
@@ -45,8 +44,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 ### D3. Enforce idiomatic Elixir with tools, not reviews alone
 
 - **When:** day 1 · **Area:** tooling
-- **Context:** the code must read as idiomatic Elixir, and I can't judge that by eye yet in a new language.
-- **Options considered:** rely on the agent and `AGENTS.md`; add a third-party multi-agent Claude Code plugin; add the community's standard checkers.
+- **Context:** the code must read as idiomatic Elixir, and I can't judge that by eye yet in a new language. Options: rely on the agent and `AGENTS.md`; add a third-party multi-agent Claude Code plugin; add the community's standard checkers.
 - **Choice:** `mix precommit` runs warnings-as-errors, `mix format` with Styler, `credo --strict`, Sobelow, `mix_audit` and tests. `mix check` adds Dialyzer. Tidewave gives the agent a live view into the running app. Sobelow's missing-CSP finding is fixed with a per-request nonce instead of being skipped.
 - **Why:** machine checks give the agent a fast, objective signal for each change. Trade-off: slower commits and one Credo fix in generated code.
 - **Agent's role:** I asked the agent to find Elixir-specific skills and linters. It proposed this set and skipped a 26-agent plugin as too heavy; I agreed. It found the CSP inline-script and data-font problems by loading pages in a browser.
@@ -56,8 +54,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 ### D4. Agent setup: project rules, hooks and guard rails in the repo
 
 - **When:** day 1 · **Area:** agent setup
-- **Context:** my coding agent writes most of the Elixir, so its rules and guard rails decide code quality. Judges also read the agent files.
-- **Options considered:** rules in my personal global config; everything in the repo (`CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`, hooks).
+- **Context:** my coding agent writes most of the Elixir, so its rules and guard rails decide code quality. Judges also read the agent files. Options: rules in my personal global config; everything in the repo (`CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`, hooks).
 - **Choice:** everything in the repo. `CLAUDE.md` imports `AGENTS.md`, which `mix usage_rules.sync` fills with the official Phoenix, Elixir, OTP and Sobelow rules. Hooks format each edited file and block the end of a turn until the code compiles without warnings and passes `credo --strict`. Permission rules deny force-push, rebase, amend and hard reset, because the history is scored. A `commit-msg` git hook flags commits without a `Decision:` trailer. A script exports only the user and assistant turns of the session logs, drops pasted third-party text and personal config, redacts personal data, then scans for leaks. The `elixir-phoenix-guide` plugin (MIT, no network calls, reviewed before install) adds Elixir skills.
 - **Why:** anyone who clones the repo gets the same agent behaviour. Trade-off: the Stop hook adds a few seconds to turns that change code.
 - **Agent's role:** I set the goals (idiomatic code, protected history, redacted logs). The agent wrote the hooks and the script. Its first leak scan flagged the script's own regex; it tightened the pattern. I asked it to also hide my name, which the first version missed, and to keep pasted Slack messages and my personal skill list out entirely, so it moved from text substitution to a filter over the JSON records.
@@ -67,8 +64,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 ### D5. The agent feature calls the local Claude Code CLI, never an API key
 
 - **When:** day 1 · **Area:** agent feature
-- **Context:** the agent feature needs an LLM. Judges run the service on their own machine. A required API key or secret could block the run or put a secret at risk.
-- **Options considered:** Anthropic API with a key in an env var; a local Ollama model; the `claude` CLI already signed in on the machine, in print mode.
+- **Context:** the agent feature needs an LLM. Judges run the service on their own machine. A required API key or secret could block the run or put a secret at risk. Options: Anthropic API with a key in an env var; a local Ollama model; the `claude` CLI already signed in on the machine, in print mode.
 - **Choice:** the service shells out to `claude -p` with JSON output, under a supervised task with a timeout. Without the CLI, or on any failure, it falls back to a rule-based result from the skill graph and says so on screen. Extension, for tie-breaks only: an optional provider chain (for example Anthropic API, then another provider, then a local model), used only when keys are present, with the model picked by task complexity.
 - **Why:** no key, no `.env`, nothing to configure for the core service. The rule-based path means every capability works offline. Trade-off: a CLI call is slower than a direct API call.
 - **Agent's role:** the agent proposed the Anthropic API with a key. I overruled it: no secret may be needed to run the entry. I added the provider chain as an extension.
@@ -78,8 +74,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 ### D6. Pre-fill the profile from sources, with a review screen
 
 - **When:** day 1 · **Area:** interface, data
-- **Context:** typing every skill by hand is slow and the main reason people drop off onboarding.
-- **Options considered:** manual entry only; import from CSV, CV, GitHub and profile exports.
+- **Context:** typing every skill by hand is slow and the main reason people drop off onboarding. Options: manual entry only; import from CSV, CV, GitHub and profile exports.
 - **Choice:** each source yields claims (skill, level, years, evidence, confidence). Claims are merged per skill; conflicts get a suggested default and are approved one by one or in bulk. LinkedIn and Proxify come in as PDF exports, never scraped.
 - **Why:** onboarding becomes a review, not a form. Without AI, a dictionary and rules still extract skills. Trade-off: more parsing code.
 - **Agent's role:** the agent planned manual entry. I asked for imports, conflict highlighting and bulk approval; the agent ruled out scraping LinkedIn (login wall, terms) and proposed the evidence quotes.
@@ -89,8 +84,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 ### D7. Rule-based gaps and paths; several goals merged into one
 
 - **When:** day 1 · **Area:** architecture
-- **Context:** gap analysis and paths must work without an LLM, and learners often have more than one goal.
-- **Options considered:** let the LLM compute gaps; compute them in code from the skill graph.
+- **Context:** gap analysis and paths must work without an LLM, and learners often have more than one goal. Options: let the LLM compute gaps; compute them in code from the skill graph.
 - **Choice:** gaps in code: implied parent levels, foundational prerequisites, sibling transfer credit. 4-level scale, hours per level step. Three path strategies with one recommended by rules (deadline, then preferences, then session length). Estimates: minutes per level climbed (3, 8, 16, 32 hours), x1.5 for foundational skills, x0.6 with a known sibling, x1.25 on weak spots; one step per level so steps fit short sessions. 1 to 3 goals merged into one plan goal; each step shows the goals it serves. A free-text 'what matters to you' step shapes the weights. Time is planned in minutes per day (default 20, the slot before a standup) and days per week, not hours; a learner can pick several home stacks, and each implies known skills.
 - **Why:** deterministic, testable, explainable. The LLM adds what the graph cannot know (cross-stack transfer, unstructured text). Trade-off: graph parent links are not always prerequisites, so only an allow-list counts.
 - **Agent's role:** the agent proposed the algorithm and hours per week. I asked for several path options, multiple goals, the free-text preference step, several home stacks as pills and daily minutes instead of hours.
@@ -100,8 +94,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 ### D8. Retries with backoff and jitter, then route by complexity
 
 - **When:** day 1 · **Area:** agent feature
-- **Context:** the agent feature is scored on how it behaves when an LLM call fails.
-- **Options considered:** single call with rule-based fallback; retries plus a provider chain.
+- **Context:** the agent feature is scored on how it behaves when an LLM call fails. Options: single call with rule-based fallback; retries plus a provider chain.
 - **Choice:** per provider up to 3 attempts, full jitter capped at 8 s, transient errors only, 90 s budget per chain. Simple tasks: Ollama, then claude haiku, then sonnet. Complex tasks: sonnet, then opus, then Ollama. Rules last. Every attempt is shown live in the UI; a chaos switch forces failures for the demo.
 - **Why:** graceful degradation that judges can watch. No API key needed: the claude CLI picks models with --model. Trade-off: more moving parts to test.
 - **Agent's role:** the agent proposed fallback to rules only. I asked for backoff with jitter, complexity routing and showing it in the demo.
@@ -111,8 +104,7 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 ### D9. LLM security: no tools, untrusted input treated as data
 
 - **When:** day 1 · **Area:** security
-- **Context:** CVs and free text are untrusted and go to an LLM; the service runs on judges' machines.
-- **Options considered:** trust the model's output; lock down the call and validate everything.
+- **Context:** CVs and free text are untrusted and go to an LLM; the service runs on judges' machines. Options: trust the model's output; lock down the call and validate everything.
 - **Choice:** claude -p with no tools, no settings, no MCP, no session saved, JSON schema and a budget cap, in an empty temp folder, args list and stdin. Output validated by Ecto changesets, catalog IDs only, no atoms from output, HEEx escaping. Upload limits, zip-bomb check, GitHub calls only to api.github.com. Injection fixtures in tests.
 - **Why:** prompt injection and command injection are the realistic risks here. Trade-off: stricter schemas reject some useful output.
 - **Agent's role:** I asked for the app to be secure around the LLM. The agent checked the CLI flags in claude --help and listed the threats.
@@ -193,6 +185,15 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 - **Agent's role:** I asked for the test layers, load tests and the algorithm review; the agent picked the scenarios and the data structures and measured before and after.
 - **Commits:** see `git log --grep="Decision: D17"`
 
+### D18. File and GitHub imports with guarded parsing; cache AI answers
+
+- **When:** day 1 · **Area:** onboarding, security, agent feature
+- **Context:** carries out D6: up to 3 uploaded files (CV, LinkedIn or Proxify PDF, notes, skills CSV) and a GitHub name. Going back and forward in onboarding asked the AI again.
+- **Choice:** the file's content decides its type; PDFs via Poppler's `pdftotext` (argument list, page cap, timeout); Word read in memory with a zip-bomb check; text capped; nothing stored. GitHub: validated name, fixed host, no token or redirects, 8 s timeout. CSV wins over the draft; GitHub only adds skills; conflicts shown. AI answers cached in memory by exact prompt for an hour; fallbacks never cached; skipped while chaos is on.
+- **Why:** uploads and API answers are untrusted input; repeat questions should cost nothing. Trade-off: `pdftotext` is a system dependency (PDFs fail with a clear message without it); exact matching misses rephrased input (semantic caching is listed as future work).
+- **Agent's role:** I asked for multi-file upload with caps and checks, the GitHub link and a cache; the agent chose the parsers, the checks, the merge rules and the cache policy.
+- **Commits:** see `git log --grep="Decision: D18"`
+
 ## Anything else
 
-Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
+Known limits and next steps: see "Next" in `README.md`.

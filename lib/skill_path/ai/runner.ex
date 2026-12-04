@@ -13,6 +13,7 @@ defmodule SkillPath.AI.Runner do
   page can show it live, and the run is stored in the AI log.
   """
   alias SkillPath.AI.Backoff
+  alias SkillPath.AI.Cache
   alias SkillPath.AI.Router
   alias SkillPath.AI.Run
   alias SkillPath.AI.Settings
@@ -27,6 +28,7 @@ defmodule SkillPath.AI.Runner do
           source: :ai | :rules,
           provider: String.t() | nil,
           warnings: [String.t()],
+          cached?: boolean(),
           last_error: String.t() | nil,
           run: Run.t()
         }
@@ -34,7 +36,9 @@ defmodule SkillPath.AI.Runner do
   @doc """
   Runs `job` on `input`. Options: `:notify` (a pid), `:ref` (any term, sent
   back with each event), `:settings`, `:profile_id`, and for tests `:routes`
-  and `:sleep` (a function given the wait in milliseconds).
+  and `:sleep` (a function given the wait in milliseconds). `:cache` names
+  the `SkillPath.AI.Cache` to use (nil for none); it is skipped while the
+  chaos switch is on, so failure drills still fail.
   """
   @spec run(module(), map(), keyword()) :: result()
   def run(job, input, opts) do
@@ -43,10 +47,10 @@ defmodule SkillPath.AI.Runner do
     ctx = %{job: job, input: input, opts: opts, settings: settings, started: started}
 
     {outcome, {value, warnings}, provider, attempts} =
-      if settings.enabled, do: chain(ctx), else: {:disabled, {job.fallback(input), []}, nil, []}
+      if settings.enabled, do: cached_or_chain(ctx), else: {:disabled, {job.fallback(input), []}, nil, []}
 
     run = log(ctx, outcome, provider, attempts)
-    source = if outcome == :ok, do: :ai, else: :rules
+    source = if outcome in [:ok, :cached], do: :ai, else: :rules
     notify(ctx, {:done, %{source: source, provider: provider && provider.label, outcome: outcome}})
 
     %{
@@ -54,13 +58,38 @@ defmodule SkillPath.AI.Runner do
       source: source,
       provider: provider && provider.label,
       warnings: warnings,
+      cached?: outcome == :cached,
       last_error: last_error(outcome, attempts),
       run: run
     }
   end
 
-  defp chain(ctx) do
+  defp cached_or_chain(ctx) do
+    cache = Keyword.get_lazy(ctx.opts, :cache, fn -> Application.get_env(:skill_path, :ai_cache, Cache) end)
     prompt = ctx.job.prompt(ctx.input)
+
+    if is_nil(cache) or ctx.settings.chaos != "off",
+      do: chain(ctx, prompt),
+      else: through_cache(ctx, cache, prompt)
+  end
+
+  defp through_cache(ctx, cache, prompt) do
+    key = Cache.key(ctx.job, prompt)
+
+    case Cache.get(cache, key) do
+      {:ok, {answer, provider}} -> {:cached, answer, provider, []}
+      :miss -> ctx |> chain(prompt) |> store(cache, key)
+    end
+  end
+
+  defp store({:ok, answer, provider, _attempts} = result, cache, key) do
+    Cache.put(cache, key, {answer, Map.take(provider, [:label, :model])})
+    result
+  end
+
+  defp store(result, _cache, _key), do: result
+
+  defp chain(ctx, prompt) do
     routes = Keyword.get_lazy(ctx.opts, :routes, fn -> Router.route(ctx.job.complexity()) end)
 
     result =
@@ -140,7 +169,7 @@ defmodule SkillPath.AI.Runner do
   end
 
   defp last_error(:disabled, _attempts), do: "AI is switched off"
-  defp last_error(:ok, _attempts), do: nil
+  defp last_error(outcome, _attempts) when outcome in [:ok, :cached], do: nil
 
   defp last_error(:fallback, attempts) do
     # The most telling failure: one that says what to fix beats a generic one.

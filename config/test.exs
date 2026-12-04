@@ -1,6 +1,7 @@
 import Config
 
 alias SkillPath.AI.FakeProvider
+alias SkillPath.Imports.GitHub
 
 # Print only warnings and errors during test
 config :logger, level: :warning
@@ -15,6 +16,8 @@ config :phoenix,
 # Enable helpful, but potentially expensive runtime checks
 config :phoenix_live_view,
   enable_expensive_runtime_checks: true
+
+config :skill_path, GitHub, plug: {Req.Test, GitHub}
 
 # Tests never call a real LLM: every route is a fake that is unavailable,
 # so AI jobs answer with their rule-based fallback unless a test says otherwise.
@@ -43,6 +46,9 @@ config :skill_path, SkillPathWeb.Endpoint,
   http: [ip: {127, 0, 0, 1}, port: 4002],
   secret_key_base: "hzKiA9CaqM/JiUHaqQ0Z9rAcETehkemZyfT5UJMBevNx5OWpbsDdK1DyZtNPuZtz",
   server: false
+
+# Tests opt in to the AI cache, so answers never leak between tests.
+config :skill_path, :ai_cache, nil
 
 # Disable swoosh api client as it is only required for production adapters
 config :swoosh, :api_client, false
