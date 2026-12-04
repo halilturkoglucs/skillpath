@@ -2,7 +2,7 @@ defmodule SkillPathWeb.SharedComponents do
   @moduledoc """
   Small components used across pages: goal badges with their full title,
   row selection for bulk actions, and the confirmation dialog every delete
-  goes through.
+  goes through, durations as text and the duration slider.
   """
   use Phoenix.Component
 
@@ -118,7 +118,10 @@ defmodule SkillPathWeb.SharedComponents do
 
   @doc """
   The confirmation dialog. `confirm` is nil (closed) or a map with
-  `title`, `body`, `items` (names to list) and `confirm_label`. Escape,
+  `title`, `body`, `items` (names to list) and `confirm_label`, and
+  optionally `input` (a duration in minutes, set with a slider and
+  submitted with the confirmation: name, label, value, max, min, hint) and
+  `tone: :primary` for a non-destructive action. Escape,
   the backdrop and Cancel close it; focus stays inside while it is open.
   """
   attr :confirm, :map, default: nil
@@ -155,15 +158,136 @@ defmodule SkillPathWeb.SharedComponents do
             …and {length(@confirm.items) - 12} more
           </li>
         </ul>
-        <div class="modal-action">
-          <button type="button" class="btn btn-ghost" phx-click="cancel_confirm" id="confirm-cancel">Cancel</button>
-          <button type="button" class="btn btn-error" phx-click="confirm" id="confirm-ok">
-            {@confirm.confirm_label}
-          </button>
-        </div>
+        <form phx-submit="confirm" id="confirm-form">
+          <div :if={@confirm[:input]} class="mt-4">
+            <.duration_slider
+              id="confirm-input"
+              name={@confirm.input.name}
+              label={@confirm.input.label}
+              value={@confirm.input.value}
+              min={@confirm.input[:min] || 1}
+              max={@confirm.input.max}
+              hint={@confirm.input[:hint]}
+            />
+          </div>
+          <div class="modal-action">
+            <button type="button" class="btn btn-ghost" phx-click="cancel_confirm" id="confirm-cancel">Cancel</button>
+            <button
+              type="submit"
+              class={[
+                "btn",
+                @confirm[:tone] == :primary && "btn-primary",
+                @confirm[:tone] != :primary && "btn-error"
+              ]}
+              id="confirm-ok"
+            >
+              {@confirm.confirm_label}
+            </button>
+          </div>
+        </form>
       </.focus_wrap>
       <div class="modal-backdrop" phx-click="cancel_confirm" aria-hidden="true"></div>
     </div>
     """
+  end
+
+  @doc ~s(Minutes as text, for example "20 min" or "1 h 30 min".)
+  @spec duration_text(non_neg_integer()) :: String.t()
+  def duration_text(minutes) when minutes < 60, do: "#{minutes} min"
+  def duration_text(minutes) when rem(minutes, 60) == 0, do: "#{div(minutes, 60)} h"
+  def duration_text(minutes), do: "#{div(minutes, 60)} h #{rem(minutes, 60)} min"
+
+  @doc """
+  A slider for a duration in minutes. It snaps to steps that suit the size:
+  5 minutes up to an hour, 15 up to 8 hours, 30 up to a day, then an hour.
+  The value reads as "3 h 50 min", also for screen readers. The minutes are
+  sent in a hidden field named `name`; without JavaScript it keeps `value`.
+  """
+  attr :id, :string, required: true
+  attr :name, :string, required: true
+  attr :label, :string, required: true
+  attr :value, :integer, required: true
+  attr :min, :integer, default: 5
+  attr :max, :integer, required: true
+  attr :hint, :string, default: nil
+
+  def duration_slider(assigns) do
+    value = assigns.value |> max(assigns.min) |> min(assigns.max)
+    steps = duration_steps(assigns.min, assigns.max, value)
+
+    assigns =
+      assign(assigns,
+        value: value,
+        steps: steps,
+        index: Enum.find_index(steps, &(&1 == value)),
+        steps_json: Jason.encode!(steps)
+      )
+
+    ~H"""
+    <div
+      id={@id}
+      phx-hook=".DurationSlider"
+      phx-update="ignore"
+      data-steps={@steps_json}
+      class="flex flex-col gap-1 text-sm"
+    >
+      <div class="flex items-baseline justify-between gap-2">
+        <label for={"#{@id}-range"}>{@label}</label>
+        <output for={"#{@id}-range"} data-role="readout" class="font-semibold tabular-nums">
+          {duration_text(@value)}
+        </output>
+      </div>
+      <input
+        type="range"
+        id={"#{@id}-range"}
+        min="0"
+        max={length(@steps) - 1}
+        value={@index}
+        step="1"
+        class="range range-primary range-sm w-full"
+        aria-valuetext={duration_text(@value)}
+      />
+      <input type="hidden" name={@name} value={@value} data-role="minutes" />
+      <div class="flex justify-between text-xs text-base-content/75" aria-hidden="true">
+        <span>{duration_text(@min)}</span>
+        <span>{duration_text(@max)}</span>
+      </div>
+      <span :if={@hint} class="text-xs text-base-content/75">{@hint}</span>
+    </div>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".DurationSlider">
+      const text = (m) => m < 60 ? `${m} min` : (m % 60 === 0 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 60)} h ${m % 60} min`)
+      export default {
+        mounted() {
+          this.steps = JSON.parse(this.el.dataset.steps)
+          this.range = this.el.querySelector("input[type=range]")
+          this.minutes = this.el.querySelector("[data-role=minutes]")
+          this.readout = this.el.querySelector("[data-role=readout]")
+          this.range.addEventListener("input", () => {
+            const minutes = this.steps[parseInt(this.range.value, 10)]
+            this.minutes.value = minutes
+            this.readout.textContent = text(minutes)
+            this.range.setAttribute("aria-valuetext", text(minutes))
+            this.minutes.dispatchEvent(new Event("input", {bubbles: true}))
+          })
+        }
+      }
+    </script>
+    """
+  end
+
+  @doc "The values a duration slider snaps to, always including min, max and the current value."
+  @spec duration_steps(pos_integer(), pos_integer(), pos_integer()) :: [pos_integer()]
+  def duration_steps(min, max, value) do
+    grid =
+      Enum.concat([
+        5..60//5,
+        75..480//15,
+        510..1440//30,
+        1500..max(max, 1500)//60
+      ])
+
+    [min, max, value | Enum.filter(grid, &(&1 > min and &1 < max))]
+    |> Enum.uniq()
+    |> Enum.sort()
   end
 end

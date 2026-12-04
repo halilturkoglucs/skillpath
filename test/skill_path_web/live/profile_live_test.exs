@@ -30,13 +30,13 @@ defmodule SkillPathWeb.ProfileLiveTest do
 
     view |> element("#delete-profile-#{a.id}") |> render_click()
     assert has_element?(view, "#confirm-modal", "Ada")
-    view |> element("#confirm-ok") |> render_click()
+    view |> form("#confirm-form") |> render_submit()
     refute has_element?(view, "#delete-profile-#{a.id}")
 
     view |> element("#select-all-profiles") |> render_click()
     view |> element("#bulk-delete-profiles") |> render_click()
     assert has_element?(view, "#confirm-modal", "Delete 2 profiles?")
-    view |> element("#confirm-ok") |> render_click()
+    view |> form("#confirm-form") |> render_submit()
     assert Profiles.list_profiles() == []
   end
 
@@ -64,6 +64,17 @@ defmodule SkillPathWeb.ProfileLiveTest do
       view |> form("#skill-search", q: "<b>x</b>", level: "beginner") |> render_change()
       view |> element("#add-custom-skill") |> render_click()
       refute render(view) =~ "<b>x</b>"
+    end
+
+    test "the Add button adds the best match, or a new skill when nothing matches", %{view: view} do
+      view |> form("#skill-search", q: "postgres", level: "advanced") |> render_submit()
+      assert has_element?(view, ~s(#level-form-14 option[selected][value="advanced"]))
+
+      view |> form("#skill-search", q: "postgres", level: "beginner") |> render_submit()
+      assert has_element?(view, ~s(#level-form-14 option[selected][value="advanced"]))
+
+      view |> form("#skill-search", q: "Zig", level: "beginner") |> render_submit()
+      assert has_element?(view, "#profile-skills", "Zig")
     end
 
     test "ignores an unknown level without crashing", %{view: view} do
@@ -96,7 +107,7 @@ defmodule SkillPathWeb.ProfileLiveTest do
       kubernetes = Catalog.match_name(Catalog.list_skills(), "Kubernetes")
       view |> element("#gap-#{kubernetes.id} button[phx-value-action=exclude_gap]") |> render_click()
       assert has_element?(view, "#confirm-modal", "Kubernetes")
-      view |> element("#confirm-ok") |> render_click()
+      view |> form("#confirm-form") |> render_submit()
       refute has_element?(view, "#gap-table", "Kubernetes")
       assert has_element?(view, "#excluded-list", "Kubernetes")
 
@@ -190,16 +201,20 @@ defmodule SkillPathWeb.ProfileLiveTest do
       [first, second | _] = SkillPath.Planning.active_path(profile).steps
       assert has_element?(view, "#next-step", first.title)
 
-      view |> element("#complete-#{first.id}") |> render_click()
-      view |> form("#complete-step-form", minutes: "90") |> render_submit()
+      view |> element("#today-complete") |> render_click()
+      assert has_element?(view, "#confirm-modal", "Mark the whole step done?")
+      assert has_element?(view, "#confirm-input input[name=minutes][value='#{first.minutes}']")
+      view |> form("#confirm-form") |> render_submit(%{minutes: "90"})
       assert has_element?(view, "#next-step", second.title)
       assert has_element?(view, "#active-steps", "took 1 h 30 min")
-      assert has_element?(view, "#reopen-#{first.id}")
+      view |> element("#select-step-#{first.id}") |> render_click()
+      assert has_element?(view, "#pane-reopen")
 
-      view |> element("#know-#{second.id}") |> render_click()
+      view |> element("#today-know") |> render_click()
       assert has_element?(view, "#active-steps", "Already known")
-      view |> element("#reopen-#{second.id}") |> render_click()
-      assert has_element?(view, "#know-#{second.id}")
+      view |> element("#select-step-#{second.id}") |> render_click()
+      view |> element("#pane-reopen") |> render_click()
+      assert has_element?(view, "#next-step", second.title)
 
       # Started a month ago with one step done: behind schedule.
       view |> form("#start-date-form", started_on: Date.to_iso8601(Date.add(Date.utc_today(), -30))) |> render_submit()
@@ -211,10 +226,100 @@ defmodule SkillPathWeb.ProfileLiveTest do
       assert has_element?(view, "#path-changes", "new")
       view |> element("#replan") |> render_click()
       assert has_element?(view, "#confirm-modal", "Update your path?")
-      view |> element("#confirm-ok") |> render_click()
+      view |> form("#confirm-form") |> render_submit()
       refute has_element?(view, "#path-changes")
       assert has_element?(view, "#path-revisions", "Path changes (1)")
-      assert has_element?(view, "#reopen-#{first.id}")
+      assert has_element?(view, "#active-steps", "took 1 h 30 min")
+    end
+
+    test "step pane: sessions with notes and early stops, edit and delete a session", %{view: view, profile: profile} do
+      add_goal(view, "elixir_backend")
+      open_tab(view, "path")
+      view |> element("#start-path") |> render_click()
+      path = SkillPath.Planning.active_path(profile)
+      [first | _] = path.steps
+
+      assert has_element?(view, "#step-pane", first.title)
+      assert has_element?(view, "#step-pane", "No time logged")
+
+      # A timed session stopped after 5 of 20 minutes, with a note.
+      view |> element("#start-session") |> render_click()
+      five_minutes_ago = DateTime.utc_now() |> DateTime.shift(minute: -5) |> DateTime.truncate(:second)
+      SkillPath.Repo.update_all(SkillPath.Planning.StudySession, set: [started_at: five_minutes_ago])
+      view |> form("#session-note-form", note: "Read the intro") |> render_change()
+      view |> element("#stop-session") |> render_click()
+      assert has_element?(view, "#step-sessions", "stopped early")
+      assert has_element?(view, "#step-sessions", "Read the intro")
+      assert has_element?(view, "#pane-meter", "done of about")
+
+      view |> element("#pane-log") |> render_click()
+      view |> form("#pane-log-form", note: "Exercises") |> render_submit(%{minutes: "15"})
+      assert has_element?(view, "#step-sessions", "logged by hand")
+      [hand, timed] = SkillPath.Planning.step_sessions(path, first.id)
+
+      view |> element("#edit-note-#{timed.id}") |> render_click()
+      view |> form("#session-note-edit", note: "Read the intro twice") |> render_submit()
+      assert has_element?(view, "#session-#{timed.id}", "twice")
+
+      view |> element("#delete-session-#{hand.id}") |> render_click()
+      assert has_element?(view, "#confirm-modal", "Delete this session?")
+      view |> form("#confirm-form") |> render_submit()
+      refute has_element?(view, "#session-#{hand.id}")
+
+      assert Enum.find(SkillPath.Planning.active_path(profile).steps, &(&1.id == first.id)).logged_minutes ==
+               timed.minutes
+    end
+
+    test "step pane: edit a step and delete one for good", %{view: view, profile: profile} do
+      add_goal(view, "elixir_backend")
+      open_tab(view, "path")
+      view |> element("#start-path") |> render_click()
+      [first, second | _] = SkillPath.Planning.active_path(profile).steps
+
+      view |> element("#edit-step") |> render_click()
+      view |> form("#step-edit-form", step: %{title: ""}) |> render_change()
+      assert has_element?(view, "#step-edit-form", "can't be blank")
+      view |> form("#step-edit-form", step: %{title: "My own title"}) |> render_submit(%{step: %{minutes: "45"}})
+      assert has_element?(view, "#active-steps", "My own title")
+
+      view |> element("#delete-step") |> render_click()
+      assert has_element?(view, "#confirm-modal", "Delete this step?")
+      view |> form("#confirm-form") |> render_submit()
+      refute has_element?(view, "#select-step-#{first.id}")
+      assert has_element?(view, "#next-step", second.title)
+      # The re-plan does not bring the deleted step back.
+      refute has_element?(view, "#path-changes")
+    end
+
+    test "goals: mark complete warns about unfinished steps; reopen", %{view: view, profile: profile} do
+      add_goal(view, "elixir_backend")
+      open_tab(view, "path")
+      view |> element("#start-path") |> render_click()
+      [goal] = Profiles.get_profile!(profile.id).goals
+
+      open_tab(view, "goals")
+      view |> element("#complete-goal-#{goal.id}") |> render_click()
+      assert has_element?(view, "#confirm-modal", "Not everything is done yet")
+      assert has_element?(view, "#confirm-modal", "Unfinished step")
+      view |> form("#confirm-form") |> render_submit()
+      assert has_element?(view, "#goal-completed-#{goal.id}")
+
+      open_tab(view, "path")
+      assert has_element?(view, "#path-changes")
+
+      open_tab(view, "goals")
+      view |> element("#reopen-goal-#{goal.id}") |> render_click()
+      refute has_element?(view, "#goal-completed-#{goal.id}")
+    end
+
+    test "today card shows above the other tabs once a path runs", %{view: view} do
+      add_goal(view, "elixir_backend")
+      refute has_element?(view, "#today")
+      open_tab(view, "path")
+      view |> element("#start-path") |> render_click()
+      open_tab(view, "profile")
+      assert has_element?(view, "#today #start-session")
+      assert has_element?(view, "#today-open-path")
     end
 
     test "progress: start and stop a session, log time, discard, pause and resume", %{view: view} do
@@ -229,17 +334,17 @@ defmodule SkillPathWeb.ProfileLiveTest do
       assert has_element?(view, "#path-status", "In progress")
       assert has_element?(view, "[phx-hook='SkillPathWeb.PathComponents.SessionTimer']")
       view |> element("#stop-session") |> render_click()
-      assert has_element?(view, "#today", "logged of about")
+      assert has_element?(view, "#today", "done of about")
       assert has_element?(view, "#path-status", "In progress")
 
       view |> element("#open-log") |> render_click()
-      view |> form("#log-form", minutes: "25") |> render_submit()
+      view |> form("#log-form") |> render_submit(%{minutes: "25"})
       assert has_element?(view, "#week-summary", "2 sessions")
 
       view |> element("#start-session") |> render_click()
       view |> element("#cancel-session") |> render_click()
       assert has_element?(view, "#confirm-modal", "Discard this session?")
-      view |> element("#confirm-ok") |> render_click()
+      view |> form("#confirm-form") |> render_submit()
       assert has_element?(view, "#start-session")
 
       view |> element("#pause-path") |> render_click()
@@ -259,7 +364,12 @@ defmodule SkillPathWeb.ProfileLiveTest do
       render_click(view, "start_session", %{"id" => "999999"})
       refute has_element?(view, "#stop-session")
       assert render_submit(view, "log_minutes", %{"step_id" => "999999", "minutes" => "10"}) =~ "Log between"
-      assert render_submit(view, "complete_step", %{"step_id" => "999999", "minutes" => "10"}) =~ "Could not save"
+      render_click(view, "ask_confirm", %{"action" => "complete_step", "id" => "999999"})
+      render_click(view, "ask_confirm", %{"action" => "delete_step", "id" => "999999"})
+      render_click(view, "ask_confirm", %{"action" => "delete_session", "id" => "999999"})
+      refute has_element?(view, "#confirm-modal")
+      render_click(view, "edit_session_note", %{"id" => "999999"})
+      refute has_element?(view, "#session-note-edit")
       assert render_click(view, "ask_confirm", %{"action" => "replan"}) =~ "Your path"
       refute has_element?(view, "#confirm-modal")
     end
@@ -279,7 +389,7 @@ defmodule SkillPathWeb.ProfileLiveTest do
       refute has_element?(view, "#confirm-modal")
 
       view |> element("#delete-goal-#{goal.id}") |> render_click()
-      view |> element("#confirm-ok") |> render_click()
+      view |> form("#confirm-form") |> render_submit()
       refute has_element?(view, "#goal-#{goal.id}")
     end
 
@@ -291,7 +401,7 @@ defmodule SkillPathWeb.ProfileLiveTest do
 
       view |> element("#bulk-exclude-gaps") |> render_click()
       assert has_element?(view, "#confirm-modal", "from your gaps?")
-      view |> element("#confirm-ok") |> render_click()
+      view |> form("#confirm-form") |> render_submit()
       refute has_element?(view, "#gap-table")
       assert has_element?(view, "#excluded-list")
     end
@@ -306,7 +416,7 @@ defmodule SkillPathWeb.ProfileLiveTest do
       render_click(view, "toggle_select", %{"list" => "skills", "id" => "999999"})
       view |> element("#bulk-remove-skills") |> render_click()
       assert has_element?(view, "#confirm-modal", "Remove 2 skills")
-      view |> element("#confirm-ok") |> render_click()
+      view |> form("#confirm-form") |> render_submit()
       refute has_element?(view, "#profile-skills")
     end
 
@@ -334,7 +444,7 @@ defmodule SkillPathWeb.ProfileLiveTest do
 
       rust = Catalog.match_name(Catalog.list_skills(), "Rust")
       view |> element("#goal-target-#{rust.id} button") |> render_click()
-      view |> element("#confirm-ok") |> render_click()
+      view |> form("#confirm-form") |> render_submit()
       refute has_element?(view, "#goal-target-#{rust.id}")
     end
 

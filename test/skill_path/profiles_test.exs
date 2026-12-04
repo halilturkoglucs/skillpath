@@ -91,6 +91,22 @@ defmodule SkillPath.ProfilesTest do
       assert ["a profile can have at most 3 goals"] = errors_on(changeset).base
     end
 
+    test "completed goals free a slot, add no targets, and reopen only when a slot is free", %{profile: profile} do
+      {:ok, done} = Profiles.create_goal_from_template(profile, "elixir_backend")
+
+      for key <- ["devops", "react_frontend"] do
+        {:ok, _} = Profiles.create_goal_from_template(profile, key)
+      end
+
+      assert Profiles.complete_goals(profile, [done.id, -1], ~D[2026-12-04]) == 1
+      profile = Profiles.get_profile!(profile.id)
+      assert Profiles.open_goal_count(profile) == 2
+      refute Enum.any?(Profiles.plan_goal(profile).targets, &(done.id in &1.serves))
+
+      {:ok, _} = Profiles.create_goal(profile, %{kind: :role, title: "Fourth"})
+      assert {:error, :too_many_goals} = Profiles.reopen_goal(profile, done.id)
+    end
+
     test "rejects the same target skill twice", %{profile: profile} do
       targets = [%{skill_id: 14, level: :beginner}, %{skill_id: 14, level: :expert}]
       assert {:error, changeset} = Profiles.create_goal(profile, %{kind: :project, title: "X", targets: targets})

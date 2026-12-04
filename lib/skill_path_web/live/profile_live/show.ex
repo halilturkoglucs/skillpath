@@ -40,8 +40,10 @@ defmodule SkillPathWeb.ProfileLive.Show do
      |> assign(:goal_edit_form, nil)
      |> assign(:goal_suggestions, [])
      |> assign(:custom_suggestions, [])
-     |> assign(:completing_step_id, nil)
      |> assign(:logging_step_id, nil)
+     |> assign(:pane_step_id, nil)
+     |> assign(:step_form, nil)
+     |> assign(:editing_session_id, nil)
      |> assign(:goal_form, to_form(Goal.changeset(%Goal{}, %{kind: :role})))
      |> load_profile(id)}
   end
@@ -92,9 +94,9 @@ defmodule SkillPathWeb.ProfileLive.Show do
 
   def handle_event("confirm", _params, %{assigns: %{confirm: nil}} = socket), do: {:noreply, socket}
 
-  def handle_event("confirm", _params, socket) do
+  def handle_event("confirm", params, socket) do
     socket.assigns.confirm.run
-    |> run_confirmed(assign(socket, :confirm, nil))
+    |> run_confirmed(assign(socket, :confirm, nil), params)
     |> noreply()
   end
 
@@ -160,19 +162,81 @@ defmodule SkillPathWeb.ProfileLive.Show do
 
   ## Progress
 
-  def handle_event("open_complete", %{"id" => id}, socket) do
-    {:noreply, assign(socket, completing_step_id: step_id(socket, id), logging_step_id: nil)}
+  def handle_event("open_log", %{"id" => id}, socket) do
+    {:noreply, assign(socket, :logging_step_id, step_id(socket, id))}
   end
 
-  def handle_event("open_log", %{"id" => id}, socket) do
-    {:noreply, assign(socket, logging_step_id: step_id(socket, id), completing_step_id: nil)}
+  ## Step pane: select, edit, notes
+
+  def handle_event("select_step", %{"id" => id}, socket) do
+    {:noreply,
+     socket
+     |> assign(pane_step_id: step_id(socket, id), step_form: nil, editing_session_id: nil, logging_step_id: nil)
+     |> assign_pane()}
+  end
+
+  def handle_event("edit_step", _params, %{assigns: %{pane: %{step: %{} = step}}} = socket) do
+    {:noreply, socket |> assign(:step_form, to_form(Planning.change_step(step), as: :step)) |> assign_pane()}
+  end
+
+  def handle_event("validate_step", %{"step" => params}, %{assigns: %{pane: %{step: %{} = step}}} = socket) do
+    changeset = step |> Planning.change_step(params) |> Map.put(:action, :validate)
+    {:noreply, socket |> assign(:step_form, to_form(changeset, as: :step)) |> assign_pane()}
+  end
+
+  def handle_event("save_step", %{"step" => params}, %{assigns: %{pane: %{step: %{} = step}}} = socket) do
+    case Planning.update_step(socket.assigns.active_path, step.id, params) do
+      {:ok, step} ->
+        {:noreply,
+         socket
+         |> assign(:step_form, nil)
+         |> put_flash(:info, "Saved: #{step.title}.")
+         |> load_profile(socket.assigns.profile.id)}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply, socket |> assign(:step_form, to_form(changeset, as: :step)) |> assign_pane()}
+
+      {:error, :not_found} ->
+        {:noreply, load_profile(socket, socket.assigns.profile.id)}
+    end
+  end
+
+  def handle_event("cancel_edit_step", _params, socket) do
+    {:noreply, socket |> assign(:step_form, nil) |> assign_pane()}
+  end
+
+  def handle_event("session_note", %{"note" => note}, %{assigns: %{session: %{} = session}} = socket) do
+    case Planning.update_session_note(socket.assigns.active_path, session.id, note) do
+      {:ok, session} -> {:noreply, assign(socket, :session, session)}
+      {:error, _reason} -> {:noreply, put_flash(socket, :error, "Notes can be up to 2,000 characters.")}
+    end
+  end
+
+  def handle_event("session_note", _params, socket), do: {:noreply, socket}
+
+  def handle_event("edit_session_note", %{"id" => id}, socket) do
+    {:noreply, socket |> assign(:editing_session_id, pane_session_id(socket, id)) |> assign_pane()}
+  end
+
+  def handle_event("cancel_session_note", _params, socket) do
+    {:noreply, socket |> assign(:editing_session_id, nil) |> assign_pane()}
+  end
+
+  def handle_event("save_session_note", %{"session_id" => id, "note" => note}, socket) do
+    with session_id when is_integer(session_id) <- pane_session_id(socket, id),
+         {:ok, _session} <- Planning.update_session_note(socket.assigns.active_path, session_id, note) do
+      {:noreply, socket |> assign(:editing_session_id, nil) |> put_flash(:info, "Note saved.") |> assign_pane()}
+    else
+      _invalid -> {:noreply, put_flash(socket, :error, "Could not save that note. Notes can be up to 2,000 characters.")}
+    end
   end
 
   def handle_event("cancel_log", _params, socket), do: {:noreply, assign(socket, :logging_step_id, nil)}
 
-  def handle_event("log_minutes", %{"step_id" => id, "minutes" => minutes}, socket) do
+  def handle_event("log_minutes", %{"step_id" => id, "minutes" => minutes} = params, socket) do
     with step_id when is_integer(step_id) <- step_id(socket, id),
-         {:ok, session} <- Planning.log_minutes(socket.assigns.active_path, step_id, parse_minutes(minutes)) do
+         {:ok, session} <-
+           Planning.log_minutes(socket.assigns.active_path, step_id, parse_minutes(minutes), params["note"]) do
       {:noreply,
        socket
        |> assign(:logging_step_id, nil)
@@ -186,8 +250,14 @@ defmodule SkillPathWeb.ProfileLive.Show do
 
   def handle_event("start_session", %{"id" => id}, socket) do
     with step_id when is_integer(step_id) <- step_id(socket, id),
-         {:ok, _session} <- Planning.start_session(socket.assigns.active_path, step_id) do
-      {:noreply, socket |> assign(:completing_step_id, nil) |> load_profile(socket.assigns.profile.id)}
+         {:ok, _session} <-
+           Planning.start_session(
+             socket.assigns.active_path,
+             step_id,
+             DateTime.utc_now(),
+             socket.assigns.profile.minutes_per_day
+           ) do
+      {:noreply, socket |> assign(:logging_step_id, nil) |> load_profile(socket.assigns.profile.id)}
     else
       {:error, :already_running} -> {:noreply, put_flash(socket, :error, "A session is already running. Stop it first.")}
       {:error, :paused} -> {:noreply, put_flash(socket, :error, "Resume the path to start a session.")}
@@ -230,20 +300,27 @@ defmodule SkillPathWeb.ProfileLive.Show do
     end
   end
 
-  def handle_event("cancel_complete", _params, socket), do: {:noreply, assign(socket, :completing_step_id, nil)}
+  def handle_event("reopen_goal", %{"id" => _id} = params, socket) do
+    case chosen_ids(socket, "goals", params) do
+      [goal_id] ->
+        case Profiles.reopen_goal(socket.assigns.profile, goal_id) do
+          :ok ->
+            {:noreply, socket |> put_flash(:info, "Goal reopened.") |> load_profile(socket.assigns.profile.id)}
 
-  def handle_event("complete_step", %{"step_id" => id, "minutes" => minutes}, socket) do
-    %{profile: profile, active_path: path} = socket.assigns
+          {:error, :too_many_goals} ->
+            {:noreply,
+             put_flash(
+               socket,
+               :error,
+               "You already have #{Profiles.max_goals()} open goals. Complete or delete one first."
+             )}
 
-    with step_id when is_integer(step_id) <- step_id(socket, id),
-         {:ok, step} <- Planning.complete_step(profile, path, step_id, parse_minutes(minutes)) do
-      {:noreply,
-       socket
-       |> assign(:completing_step_id, nil)
-       |> put_flash(:info, "Done: #{step.title}.#{next_text(socket, step)}")
-       |> load_profile(profile.id)}
-    else
-      _invalid -> {:noreply, put_flash(socket, :error, "Could not save that step. Minutes must be between 1 and 10,000.")}
+          {:error, :not_found} ->
+            {:noreply, socket}
+        end
+
+      _invalid ->
+        {:noreply, socket}
     end
   end
 
@@ -322,20 +399,21 @@ defmodule SkillPathWeb.ProfileLive.Show do
   end
 
   def handle_event("search_skill", %{"q" => query, "level" => level}, socket) do
+    {:noreply, assign_skill_search(socket, query, level)}
+  end
+
+  # Enter or the Add button: the skill the words name exactly, else the best
+  # search match, else a new custom skill.
+  def handle_event("submit_skill", %{"q" => query} = params, socket) do
+    socket = assign_skill_search(socket, query, params["level"])
     owned = MapSet.new(socket.assigns.profile.skills, & &1.skill_id)
 
-    results =
-      socket.assigns.catalog
-      |> Catalog.search(query, 12)
-      |> Enum.reject(&MapSet.member?(owned, &1.id))
-      |> Enum.take(8)
-
-    {:noreply,
-     socket
-     |> assign(:skill_query, query)
-     |> assign(:skill_results, results)
-     |> assign(:exact_match?, Catalog.match_name(socket.assigns.catalog, query) != nil)
-     |> assign(:new_level, parse_level(level))}
+    case {String.trim(query), Catalog.match_name(socket.assigns.catalog, query), socket.assigns.skill_results} do
+      {"", _match, _results} -> {:noreply, socket}
+      {_query, %{id: id}, _results} -> add_found_skill(socket, id, owned)
+      {_query, nil, [best | _rest]} -> add_found_skill(socket, best.id, owned)
+      {_query, nil, []} -> handle_event("add_custom_skill", %{}, socket)
+    end
   end
 
   def handle_event("add_skill", %{"id" => skill_id}, socket) do
@@ -462,6 +540,30 @@ defmodule SkillPathWeb.ProfileLive.Show do
     end
   end
 
+  defp assign_skill_search(socket, query, level) do
+    owned = MapSet.new(socket.assigns.profile.skills, & &1.skill_id)
+
+    results =
+      socket.assigns.catalog
+      |> Catalog.search(query, 12)
+      |> Enum.reject(&MapSet.member?(owned, &1.id))
+      |> Enum.take(8)
+
+    socket
+    |> assign(:skill_query, query)
+    |> assign(:skill_results, results)
+    |> assign(:exact_match?, Catalog.match_name(socket.assigns.catalog, query) != nil)
+    |> assign(:new_level, parse_level(level))
+  end
+
+  defp add_found_skill(socket, skill_id, owned) do
+    if MapSet.member?(owned, skill_id) do
+      {:noreply, put_flash(socket, :info, "That skill is already on your profile. Change its level in the table.")}
+    else
+      socket |> put_skill(%{skill_id: skill_id, level: socket.assigns.new_level}) |> noreply()
+    end
+  end
+
   defp toggle(set, id), do: if(MapSet.member?(set, id), do: MapSet.delete(set, id), else: MapSet.put(set, id))
 
   defp selectable_ids(socket, "skills"), do: Enum.map(socket.assigns.profile.skills, & &1.skill_id)
@@ -522,6 +624,77 @@ defmodule SkillPathWeb.ProfileLive.Show do
     }
   end
 
+  defp confirm_request("complete_step", %{"id" => id}, socket) do
+    with step_id when is_integer(step_id) <- step_id(socket, id),
+         %{status: :todo} = step <- Enum.find(socket.assigns.active_path.steps, &(&1.id == step_id)) do
+      %{
+        title: "Mark the whole step done?",
+        body:
+          "This finishes \"#{step.title}\" as a whole, not just today's session: your level in its skills goes up " <>
+            "and the next step comes up. Only stopping for today? Use Stop or Log time instead. You can undo it later.",
+        items: [],
+        confirm_label: "Mark step done",
+        tone: :primary,
+        input: %{
+          label: "How long did the whole step take?",
+          name: "minutes",
+          value: if(step.logged_minutes > 0, do: step.logged_minutes, else: step.minutes),
+          min: 1,
+          max: 10_000,
+          hint:
+            "Pre-filled with #{if step.logged_minutes > 0, do: "the time you logged", else: "the estimate"}. " <>
+              "It sets your pace for the steps left."
+        },
+        run: {:complete_step, step_id}
+      }
+    else
+      _invalid -> nil
+    end
+  end
+
+  defp confirm_request("delete_step", %{"id" => id}, socket) do
+    with step_id when is_integer(step_id) <- step_id(socket, id),
+         %{} = step <- Enum.find(socket.assigns.active_path.steps, &(&1.id == step_id)) do
+      sessions = Planning.step_sessions(socket.assigns.active_path, step_id)
+
+      %{
+        title: "Delete this step?",
+        body:
+          "The step and its #{length(sessions)} logged #{if length(sessions) == 1, do: "session", else: "sessions"} " <>
+            "(#{duration_text(Enum.sum_by(sessions, &(&1.minutes || 0)))}) are deleted. A re-plan will not add it back. " <>
+            "This cannot be undone.",
+        items: [step.title],
+        confirm_label: "Delete step",
+        run: {:delete_step, step_id}
+      }
+    else
+      _invalid -> nil
+    end
+  end
+
+  defp confirm_request("delete_session", %{"id" => id}, socket) do
+    with session_id when is_integer(session_id) <- pane_session_id(socket, id),
+         %{} = session <- Enum.find(socket.assigns.pane.sessions, &(&1.id == session_id)) do
+      %{
+        title: "Delete this session?",
+        body:
+          "#{duration_text(session.minutes)} comes off \"#{socket.assigns.pane.step.title}\", and its note is lost. " <>
+            "This cannot be undone.",
+        items: [],
+        confirm_label: "Delete session",
+        run: {:delete_session, session_id}
+      }
+    else
+      _invalid -> nil
+    end
+  end
+
+  defp confirm_request("complete_goal", params, socket),
+    do: complete_goals_request(open_goal_ids(socket, chosen_ids(socket, "goals", params)), socket)
+
+  defp confirm_request("complete_goals", _params, socket),
+    do: complete_goals_request(open_goal_ids(socket, checked_ids(socket, "goals")), socket)
+
   defp confirm_request("cancel_session", _params, %{assigns: %{session: %{}}}) do
     %{
       title: "Discard this session?",
@@ -549,6 +722,50 @@ defmodule SkillPathWeb.ProfileLive.Show do
   end
 
   defp confirm_request(_action, _params, _socket), do: nil
+
+  defp complete_goals_request([], _socket), do: nil
+
+  defp complete_goals_request(ids, socket) do
+    %{active_path: path, gaps: gaps, profile: profile} = socket.assigns
+    serves? = fn serves -> Enum.any?(serves, &(&1 in ids)) end
+    open_steps = if path, do: Enum.filter(path.steps, &(&1.status == :todo and serves?.(&1.serves))), else: []
+    open_gaps = Enum.count(gaps.gaps, &serves?.(&1.serves))
+    titles = for goal <- profile.goals, goal.id in ids, do: goal.title
+
+    %{
+      title: count_title("Mark", ids, "goal", "complete?"),
+      body: complete_goals_body(open_steps, open_gaps),
+      items: Enum.map(titles, &"Goal: #{&1}") ++ Enum.map(open_steps, &"Unfinished step: #{&1.title}"),
+      confirm_label: "Mark complete",
+      tone: if(open_steps == [] and open_gaps == 0, do: :primary),
+      run: {:complete_goals, ids}
+    }
+  end
+
+  defp complete_goals_body([], 0),
+    do: "Every target is reached. The goal keeps its label and can be reopened at any time."
+
+  defp complete_goals_body(open_steps, open_gaps) do
+    "Not everything is done yet: #{length(open_steps)} unfinished path " <>
+      "#{if length(open_steps) == 1, do: "step", else: "steps"} and #{open_gaps} skill " <>
+      "#{if open_gaps == 1, do: "gap", else: "gaps"} still serve it. Completing it takes its targets out of your gaps; " <>
+      "the path then offers to drop steps no other goal needs. Finished steps and logged time stay. You can reopen it."
+  end
+
+  defp open_goal_ids(socket, ids) do
+    open = for goal <- socket.assigns.profile.goals, is_nil(goal.completed_on), into: MapSet.new(), do: goal.id
+    Enum.filter(ids, &MapSet.member?(open, &1))
+  end
+
+  # A session id from the client, only if it is listed in the step pane.
+  defp pane_session_id(socket, id) do
+    with {int, ""} <- Integer.parse(to_string(id)),
+         true <- Enum.any?(socket.assigns.pane.sessions, &(&1.id == int)) do
+      int
+    else
+      _invalid -> nil
+    end
+  end
 
   defp remove_skills_request([], _socket), do: nil
 
@@ -597,6 +814,23 @@ defmodule SkillPathWeb.ProfileLive.Show do
   defp count_title(verb, [_one], noun, rest), do: String.replace("#{verb} this #{noun} #{rest}", " ?", "?")
   defp count_title(verb, ids, noun, rest), do: String.replace("#{verb} #{length(ids)} #{noun}s #{rest}", " ?", "?")
 
+  defp run_confirmed({:complete_step, step_id}, socket, params) do
+    %{profile: profile, active_path: path} = socket.assigns
+
+    case Planning.complete_step(profile, path, step_id, parse_minutes(params["minutes"] || "")) do
+      {:ok, step} ->
+        socket
+        |> assign(:pane_step_id, nil)
+        |> put_flash(:info, "Done: #{step.title}.#{next_text(socket, step)}")
+        |> load_profile(profile.id)
+
+      _invalid ->
+        put_flash(socket, :error, "Could not save that step. Minutes must be between 1 and 10,000.")
+    end
+  end
+
+  defp run_confirmed(run, socket, _params), do: run_confirmed(run, socket)
+
   defp run_confirmed({:remove_skills, ids}, socket) do
     :ok = Profiles.remove_skills(socket.assigns.profile, ids)
     done(socket, "skills", "Removed #{plural(ids, "skill")}.")
@@ -618,6 +852,40 @@ defmodule SkillPathWeb.ProfileLive.Show do
   defp run_confirmed({:remove_goal_target, goal, skill_id}, socket) do
     {:ok, _goal} = Profiles.remove_goal_target(goal, skill_id)
     load_profile(socket, socket.assigns.profile.id)
+  end
+
+  defp run_confirmed({:delete_step, step_id}, socket) do
+    case Planning.delete_step(socket.assigns.active_path, step_id) do
+      {:ok, _path} ->
+        socket
+        |> assign(pane_step_id: nil, step_form: nil)
+        |> put_flash(:info, "Step deleted.")
+        |> load_profile(socket.assigns.profile.id)
+
+      {:error, _reason} ->
+        load_profile(socket, socket.assigns.profile.id)
+    end
+  end
+
+  defp run_confirmed({:delete_session, session_id}, socket) do
+    {:ok, _session} = Planning.delete_session(socket.assigns.active_path, session_id)
+    socket |> put_flash(:info, "Session deleted.") |> load_profile(socket.assigns.profile.id)
+  end
+
+  defp run_confirmed({:complete_goals, ids}, socket) do
+    count = Profiles.complete_goals(socket.assigns.profile, ids)
+
+    socket
+    |> update(:checked, &Map.put(&1, "goals", MapSet.new()))
+    |> load_profile(socket.assigns.profile.id)
+    |> then(fn socket ->
+      hint =
+        if socket.assigns.changes && not PathDiff.empty?(socket.assigns.changes.diff),
+          do: " Your path can now drop the steps it no longer needs.",
+          else: ""
+
+      put_flash(socket, :info, "#{count} #{if count == 1, do: "goal", else: "goals"} marked complete.#{hint}")
+    end)
   end
 
   defp run_confirmed(:cancel_session, socket) do
@@ -736,6 +1004,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
     |> assign(:profile, profile)
     |> assign(:plan_goal, plan_goal)
     |> assign_gaps_and_plans(profile)
+    |> assign_pane()
     |> assign(:excluded_skills, Enum.flat_map(profile.excluded_skill_ids, &List.wrap(socket.assigns.tree.skills[&1])))
     |> assign(:labels, PlanGoal.goal_info(plan_goal))
     |> assign_gap_context()
@@ -763,6 +1032,23 @@ defmodule SkillPathWeb.ProfileLive.Show do
     |> update(:selected_strategy, &(&1 || preview.recommendation.strategy))
   end
 
+  # The step shown in the right-hand pane: the one the learner picked, or
+  # the step up next.
+  defp assign_pane(%{assigns: %{active_path: nil}} = socket),
+    do: assign(socket, :pane, %{step: nil, sessions: [], form: nil, editing_session_id: nil})
+
+  defp assign_pane(socket) do
+    %{active_path: path, progress: progress, pane_step_id: id} = socket.assigns
+    step = Enum.find(path.steps, &(&1.id == id)) || progress.next_step || List.last(path.steps)
+
+    assign(socket, :pane, %{
+      step: step,
+      sessions: if(step, do: Planning.step_sessions(path, step.id), else: []),
+      form: socket.assigns.step_form,
+      editing_session_id: socket.assigns.editing_session_id
+    })
+  end
+
   defp assign_gap_context(%{assigns: %{selected_gap_id: nil}} = socket), do: assign(socket, :gap_context, nil)
 
   defp assign_gap_context(socket) do
@@ -785,7 +1071,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
 
     assign(socket, :stats, %{
       skills: length(profile.skills),
-      goals: length(profile.goals),
+      goals: Profiles.open_goal_count(profile),
       gaps: length(gaps.gaps),
       finish: finish
     })
@@ -840,6 +1126,17 @@ defmodule SkillPathWeb.ProfileLive.Show do
           <span :if={count} class="badge badge-sm">{count}</span>
         </.link>
       </nav>
+
+      <.today_card
+        :if={@active_path && @tab != "path"}
+        path={@active_path}
+        progress={@progress}
+        session={@session}
+        week={@week}
+        minutes_per_day={@profile.minutes_per_day}
+        logging={@logging_step_id}
+        link_to_path={~p"/profiles/#{@profile}?tab=path"}
+      />
 
       <div :if={@tab == "profile"} class="grid gap-6 lg:grid-cols-5" id="tab-panel-profile">
         <div class="lg:col-span-3">
@@ -922,7 +1219,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
           path={@active_path}
           progress={@progress}
           changes={@changes}
-          completing={@completing_step_id}
+          pane={@pane}
           logging={@logging_step_id}
           session={@session}
           week={@week}

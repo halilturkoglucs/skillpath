@@ -53,4 +53,18 @@ defmodule SkillPath.Planning.PathStep do
     |> validate_number(:logged_minutes, greater_than_or_equal_to: 0)
     |> validate_length(:title, max: 200)
   end
+
+  @doc "What the learner may edit on a step: its title and its estimate."
+  @spec edit_changeset(t(), map()) :: Ecto.Changeset.t()
+  def edit_changeset(step, attrs) do
+    step
+    |> cast(attrs, [:title, :minutes])
+    |> validate_required([:title, :minutes])
+    |> validate_length(:title, min: 1, max: 200)
+    |> validate_number(:minutes, greater_than: 0, less_than_or_equal_to: 10_000)
+  end
+
+  @doc "The identity of a step across re-plans: its skills and level."
+  @spec key(%{:skill_ids => [pos_integer()], :to_level => 1..4, optional(atom()) => any()}) :: String.t()
+  def key(%{skill_ids: ids, to_level: level}), do: "#{ids |> Enum.sort() |> Enum.join(",")}@#{level}"
 end

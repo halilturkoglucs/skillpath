@@ -153,4 +153,24 @@ defmodule SkillPath.Planning.Progress do
 
   defp percent(_done, 0), do: 100
   defp percent(done, total), do: floor(done * 100 / total)
+
+  @doc """
+  What is left of one step: minutes at the learner's pace (logged time taken
+  off the estimate first) and how many sessions that is.
+  """
+  @spec step_left(PathStep.t(), float() | nil, pos_integer()) :: %{
+          minutes: non_neg_integer(),
+          sessions: non_neg_integer(),
+          percent: 0..100
+        }
+  def step_left(%PathStep{minutes: estimate, logged_minutes: logged}, pace, minutes_per_day) do
+    logged = logged || 0
+    left = round(max(estimate - logged, 0) * (pace || 1.0))
+
+    %{
+      minutes: left,
+      sessions: ceil(left / minutes_per_day),
+      percent: min(floor(logged * 100 / estimate), 100)
+    }
+  end
 end

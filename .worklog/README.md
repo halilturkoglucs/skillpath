@@ -179,6 +179,13 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 - **Agent's role:** I asked for clearer start/stop; the agent proposed sessions, pause and partial credit.
 - **Commits:** see `git log --grep="Decision: D14"`
 
+### D15. Step detail pane, session notes, edit and delete steps
+
+- **When:** day 1 · **Area:** progress UX
+- **Choice:** a right-hand pane per step with its session history (notes, early stops against the daily target), time left in sessions at the learner's pace, and edit or delete. A deleted step is remembered on the path so a re-plan does not bring it back. "Mark done" confirms in a dialog that also asks for the time taken. A compact Today card sits above every tab except Path. Goals can be marked complete: they keep their label, stop adding targets and free a slot; the dialog lists unfinished steps first. Durations use a snapping slider read as hours and minutes.
+- **Agent's role:** I asked for logs with details, notes, early-stop hints, confirmations, step editing, goal completion and duration sliders; the agent chose the dismissed-step list, per-session targets and the slider's snapping steps.
+- **Commits:** see `git log --grep="Decision: D15"`
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.

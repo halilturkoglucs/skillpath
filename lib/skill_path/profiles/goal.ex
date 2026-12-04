@@ -22,6 +22,7 @@ defmodule SkillPath.Profiles.Goal do
     field :title, :string
     field :description, :string
     field :template, :string
+    field :completed_on, :date
 
     embeds_many :targets, Target, on_replace: :delete, primary_key: false do
       field :skill_id, :integer

@@ -2,7 +2,8 @@ defmodule SkillPathWeb.PathComponents do
   @moduledoc "The learning path section of the profile page."
   use SkillPathWeb, :html
 
-  import SkillPathWeb.ProfileComponents, only: [duration_text: 1]
+  alias SkillPath.Planning.Progress
+  alias SkillPath.Planning.StudySession
 
   @strategy_names %{
     fastest: "Fastest to job-ready",
@@ -149,14 +150,11 @@ defmodule SkillPathWeb.PathComponents do
   attr :week, :map, required: true, doc: "sessions and minutes in the last 7 days"
   attr :minutes_per_day, :integer, required: true, doc: "the profile's current daily minutes"
   attr :labels, :map, required: true
-  attr :completing, :integer, default: nil, doc: "id of the step whose done form is open"
   attr :logging, :integer, default: nil, doc: "id of the step whose log-time form is open"
+  attr :pane, :map, required: true, doc: "the selected step, its sessions and edit state"
 
   def active_path_card(assigns) do
-    assigns =
-      assigns
-      |> assign(:status, path_status(assigns.path, assigns.progress, assigns.week, assigns.session))
-      |> assign(:session_step, assigns.session && Enum.find(assigns.path.steps, &(&1.id == assigns.session.path_step_id)))
+    assigns = assign(assigns, :status, path_status(assigns.path, assigns.progress, assigns.week, assigns.session))
 
     ~H"""
     <section
@@ -186,15 +184,12 @@ defmodule SkillPathWeb.PathComponents do
 
         <.how_it_works open?={@status == :not_started} />
 
-        <.today_panel
-          status={@status}
+        <.today_card
           path={@path}
           progress={@progress}
           session={@session}
-          session_step={@session_step}
           week={@week}
           minutes_per_day={@minutes_per_day}
-          completing={@completing}
           logging={@logging}
         />
 
@@ -244,20 +239,35 @@ defmodule SkillPathWeb.PathComponents do
 
         <.changes_banner diff={@changes.diff} />
 
-        <div>
-          <h3 class="mb-2 font-semibold">All steps</h3>
-          <ol class="space-y-2" id="active-steps" aria-label="Steps">
-            <.active_step
-              :for={step <- @path.steps}
-              step={step}
-              next?={@progress.next_step != nil and step.id == @progress.next_step.id}
-              running?={@session != nil and @session.path_step_id == step.id}
-              can_start?={is_nil(@session) and @status != :paused}
-              completing?={step.id == @completing}
+        <div class="grid gap-4 lg:grid-cols-5">
+          <div class="lg:col-span-3">
+            <h3 class="mb-2 font-semibold">All steps</h3>
+            <p class="mb-2 text-xs text-base-content/75">
+              Select a step to see its sessions, notes and actions.
+            </p>
+            <ol class="space-y-2" id="active-steps" aria-label="Steps">
+              <.active_step
+                :for={step <- @path.steps}
+                step={step}
+                next?={@progress.next_step != nil and step.id == @progress.next_step.id}
+                running?={@session != nil and @session.path_step_id == step.id}
+                selected?={@pane.step != nil and @pane.step.id == step.id}
+                minutes_per_day={@minutes_per_day}
+                labels={@labels}
+              />
+            </ol>
+          </div>
+          <div class="lg:col-span-2">
+            <.step_pane
+              :if={@pane.step}
+              pane={@pane}
+              pace={@progress.pace}
               minutes_per_day={@minutes_per_day}
-              labels={@labels}
+              can_start?={is_nil(@session) and @status != :paused}
+              running?={@session != nil and @session.path_step_id == @pane.step.id}
+              logging={@logging}
             />
-          </ol>
+          </div>
         </div>
 
         <details class="collapse collapse-arrow border border-base-300" id="path-settings">
@@ -282,6 +292,11 @@ defmodule SkillPathWeb.PathComponents do
             </form>
             <p :if={@path.paused_days > 0} class="text-base-content/80">
               Paused for {@path.paused_days} days in total; those days are left out of the schedule.
+            </p>
+            <p :if={@path.dismissed_steps != []} class="text-base-content/80">
+              {length(@path.dismissed_steps)} deleted {if length(@path.dismissed_steps) == 1,
+                do: "step is",
+                else: "steps are"} kept out of re-plans.
             </p>
             <div :if={@path.revisions != []} id="path-revisions">
               <p class="font-medium">Path changes ({length(@path.revisions)})</p>
@@ -317,7 +332,10 @@ defmodule SkillPathWeb.PathComponents do
     >
       <summary class="cursor-pointer font-medium">How progress works</summary>
       <ol class="mt-2 list-decimal space-y-1 pl-5">
-        <li><strong>Start a session</strong> on the step up next. A timer runs while you study.</li>
+        <li>
+          <strong>Start a session</strong>
+          on the step up next. A timer runs while you study; add notes as you go.
+        </li>
         <li>
           <strong>Stop</strong>
           when you finish for the day. The time is logged on the step. Forgot the timer? Use <em>Log time</em>.
@@ -327,8 +345,9 @@ defmodule SkillPathWeb.PathComponents do
           when you can do what it says, or <em>I know this</em>
           to skip it. Your skill level goes up.
         </li>
+        <li>Select any step to see its sessions and notes, or to edit or delete it.</li>
         <li>
-          Your logged time is compared with the schedule: you see if you are on track, behind or ahead, and the finish date adjusts.
+          Your logged time is compared with the schedule: on track, behind or ahead, and the finish date adjusts.
         </li>
         <li>
           Going on holiday? <strong>Pause the path</strong>; paused days don't count as falling behind.
@@ -338,22 +357,25 @@ defmodule SkillPathWeb.PathComponents do
     """
   end
 
-  attr :status, :atom, required: true
+  @doc """
+  The Today card: the running session with its timer and notes, or the
+  step up next with Start, Log time, Mark done and I know this. Shown at the
+  top of the path and above the other tabs.
+  """
   attr :path, :map, required: true
   attr :progress, :map, required: true
   attr :session, :map, default: nil
-  attr :session_step, :map, default: nil
   attr :week, :map, required: true
   attr :minutes_per_day, :integer, required: true
-  attr :completing, :integer, default: nil
   attr :logging, :integer, default: nil
+  attr :link_to_path, :string, default: nil, doc: "when set, a link to the Path tab"
 
-  defp today_panel(%{status: :paused} = assigns) do
+  def today_card(%{path: %{paused_on: %Date{}}} = assigns) do
     ~H"""
     <div class="rounded-box border border-warning bg-warning/10 p-4" id="today">
       <p class="font-semibold">
         <.icon name="hero-pause-circle" class="size-5" />
-        Paused since {Calendar.strftime(@path.paused_on, "%d %b %Y")}
+        Path paused since {Calendar.strftime(@path.paused_on, "%d %b %Y")}
       </p>
       <p class="text-sm text-base-content/80">
         Your schedule waits. Nothing counts as behind while the path is paused.
@@ -370,7 +392,7 @@ defmodule SkillPathWeb.PathComponents do
     """
   end
 
-  defp today_panel(%{status: :complete} = assigns) do
+  def today_card(%{progress: %{next_step: nil}} = assigns) do
     ~H"""
     <div class="rounded-box border border-success bg-success/10 p-4" id="today">
       <p class="text-lg font-semibold"><.icon name="hero-trophy" class="size-5" /> Path complete</p>
@@ -381,36 +403,55 @@ defmodule SkillPathWeb.PathComponents do
     """
   end
 
-  defp today_panel(%{session: %{}} = assigns) do
+  def today_card(%{session: %{}} = assigns) do
+    assigns = assign(assigns, :step, Enum.find(assigns.path.steps, &(&1.id == assigns.session.path_step_id)))
+
     ~H"""
     <div class="rounded-box border-2 border-primary bg-primary/10 p-4" id="today">
-      <p class="text-xs font-semibold uppercase tracking-wide text-base-content/80">
-        Session running
-      </p>
-      <p class="text-lg font-semibold">{@session_step && @session_step.title}</p>
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <p class="text-xs font-semibold uppercase tracking-wide text-base-content/80">
+          Session running
+        </p>
+        <.link :if={@link_to_path} patch={@link_to_path} class="link text-xs" id="today-open-path">Open path</.link>
+      </div>
+      <p class="text-lg font-semibold">{@step && @step.title}</p>
       <div
         id={"session-timer-#{@session.id}"}
         phx-hook=".SessionTimer"
         phx-update="ignore"
         data-started={DateTime.to_iso8601(@session.started_at)}
-        data-target={@minutes_per_day * 60}
+        data-target={(@session.target_minutes || @minutes_per_day) * 60}
         class="mt-2"
       >
         <p class="text-3xl font-semibold tabular-nums">
           <span data-role="elapsed" role="timer" aria-label="Time studied in this session">0:00</span>
-          <span class="text-base font-normal text-base-content/75">of {duration_text(@minutes_per_day)} today</span>
+          <span class="text-base font-normal text-base-content/75">
+            of {duration_text(@session.target_minutes || @minutes_per_day)} today
+          </span>
         </p>
         <progress
           class="progress progress-primary w-full"
           data-role="bar"
           value="0"
-          max={@minutes_per_day * 60}
+          max={(@session.target_minutes || @minutes_per_day) * 60}
           aria-label="Session progress"
         ></progress>
         <p data-role="done" hidden class="text-sm text-success" aria-live="polite">
           Today's time is in. Stop now, or keep going if you're in the flow.
         </p>
       </div>
+      <form phx-change="session_note" phx-submit="session_note" class="mt-3" id="session-note-form">
+        <label for="session-note" class="text-xs text-base-content/80">Notes for this session (saved as you type)</label>
+        <textarea
+          name="note"
+          id="session-note"
+          rows="2"
+          maxlength="2000"
+          phx-debounce="600"
+          class="textarea textarea-sm w-full"
+          placeholder="What you covered, what to look at next…"
+        >{@session.note}</textarea>
+      </form>
       <div class="mt-3 flex flex-wrap gap-2">
         <button type="button" class="btn btn-primary" phx-click="stop_session" id="stop-session">
           <.icon name="hero-stop" class="size-4" /> Stop and log time
@@ -450,21 +491,33 @@ defmodule SkillPathWeb.PathComponents do
     """
   end
 
-  defp today_panel(assigns) do
-    assigns = assign(assigns, :step, assigns.progress.next_step)
+  def today_card(assigns) do
+    assigns =
+      assigns
+      |> assign(:step, assigns.progress.next_step)
+      |> assign(:left, Progress.step_left(assigns.progress.next_step, assigns.progress.pace, assigns.minutes_per_day))
 
     ~H"""
     <div class="rounded-box border border-primary bg-primary/5 p-4" id="today">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <p class="text-xs font-semibold uppercase tracking-wide text-base-content/80">Up next</p>
+        <p class="text-xs font-semibold uppercase tracking-wide text-base-content/80">
+          Today · up next
+        </p>
         <p class="text-xs text-base-content/80" id="week-summary">
           Last 7 days: {@week.sessions} {if @week.sessions == 1, do: "session", else: "sessions"} · {duration_text(
             @week.minutes
           )}
+          <.link :if={@link_to_path} patch={@link_to_path} class="link ml-2" id="today-open-path">Open path</.link>
         </p>
       </div>
       <p class="text-lg font-semibold" id="next-step">{@step.title}</p>
-      <.step_meter step={@step} />
+      <.step_meter
+        id="today-meter"
+        step={@step}
+        left={@left}
+        minutes_per_day={@minutes_per_day}
+        pace={@progress.pace}
+      />
       <div class="mt-3 flex flex-wrap gap-2">
         <button
           type="button"
@@ -481,7 +534,8 @@ defmodule SkillPathWeb.PathComponents do
         <button
           type="button"
           class="btn"
-          phx-click="open_complete"
+          phx-click="ask_confirm"
+          phx-value-action="complete_step"
           phx-value-id={@step.id}
           id="today-complete"
         >
@@ -497,92 +551,304 @@ defmodule SkillPathWeb.PathComponents do
           I know this
         </button>
       </div>
-      <.log_form :if={@logging == @step.id} step={@step} />
-      <.complete_form :if={@completing == @step.id} step={@step} />
+      <.log_form
+        :if={@logging == @step.id}
+        step={@step}
+        id="log-form"
+        minutes_per_day={@minutes_per_day}
+      />
     </div>
     """
   end
 
+  attr :id, :string, required: true
   attr :step, :map, required: true
+  attr :left, :map, required: true
+  attr :minutes_per_day, :integer, required: true
+  attr :pace, :any, default: nil
 
   defp step_meter(assigns) do
     ~H"""
-    <div class="mt-1 text-sm text-base-content/80">
-      <%= if @step.logged_minutes > 0 do %>
-        {duration_text(@step.logged_minutes)} logged of about {duration_text(@step.minutes)}
-        <progress
-          class="progress progress-success w-full"
-          value={min(@step.logged_minutes, @step.minutes)}
-          max={@step.minutes}
-          aria-label={"Time logged on #{@step.title}"}
-        ></progress>
-      <% else %>
-        About {duration_text(@step.minutes)} · not started yet
-      <% end %>
+    <div class="mt-1 text-sm text-base-content/80" id={@id}>
+      <p>
+        <strong>{duration_text(@step.logged_minutes)}</strong>
+        done of about {duration_text(@step.minutes)} ({@left.percent}%)
+      </p>
+      <progress
+        class="progress progress-success w-full"
+        value={min(@step.logged_minutes, @step.minutes)}
+        max={@step.minutes}
+        aria-label={"Time done on #{@step.title}: #{@left.percent} percent"}
+      ></progress>
+      <p :if={@left.minutes > 0}>
+        About {@left.sessions} more {if @left.sessions == 1, do: "session", else: "sessions"} of {duration_text(
+          @minutes_per_day
+        )}
+        {if @pace, do: "at your pace (#{pace_short(@pace)})", else: "at the estimated pace"}.
+      </p>
+      <p :if={@left.minutes == 0} class="text-success">
+        You've put in the estimated time. Mark it done when you can do what it says.
+      </p>
     </div>
     """
   end
 
   attr :step, :map, required: true
+  attr :id, :string, required: true
+  attr :minutes_per_day, :integer, required: true
 
   defp log_form(assigns) do
     ~H"""
-    <form phx-submit="log_minutes" class="mt-3 flex flex-wrap items-end gap-2" id="log-form">
+    <form phx-submit="log_minutes" class="mt-3 space-y-2" id={@id}>
       <input type="hidden" name="step_id" value={@step.id} />
-      <label class="flex flex-col text-xs" for="log-minutes">
-        Minutes you studied
+      <.duration_slider
+        id={"#{@id}-minutes"}
+        name="minutes"
+        label="Time studied"
+        value={@minutes_per_day}
+        min={1}
+        max={240}
+      />
+      <label class="flex flex-col text-xs" for={"#{@id}-note"}>
+        Note (optional)
         <input
-          type="number"
-          name="minutes"
-          id="log-minutes"
-          min="1"
-          max="240"
-          value="20"
-          required
-          class="input input-sm w-32"
-          phx-mounted={JS.focus()}
+          type="text"
+          name="note"
+          id={"#{@id}-note"}
+          maxlength="2000"
+          class="input input-sm w-full"
         />
       </label>
-      <button class="btn btn-sm btn-primary">Log</button>
-      <button type="button" class="btn btn-sm btn-ghost" phx-click="cancel_log">Cancel</button>
+      <div class="flex items-end gap-2">
+        <button class="btn btn-sm btn-primary">Log</button>
+        <button type="button" class="btn btn-sm btn-ghost" phx-click="cancel_log">Cancel</button>
+      </div>
     </form>
     """
   end
 
-  attr :step, :map, required: true
+  attr :pane, :map, required: true
+  attr :pace, :any, default: nil
+  attr :minutes_per_day, :integer, required: true
+  attr :can_start?, :boolean, required: true
+  attr :running?, :boolean, required: true
+  attr :logging, :integer, default: nil
 
-  defp complete_form(assigns) do
+  defp step_pane(assigns) do
+    assigns =
+      assign(assigns, :left, Progress.step_left(assigns.pane.step, assigns.pace, assigns.minutes_per_day))
+
     ~H"""
-    <form
-      phx-submit="complete_step"
-      class="mt-3 flex flex-wrap items-end gap-2"
-      id="complete-step-form"
+    <aside
+      class="rounded-box border border-base-300 bg-base-200 p-4 lg:sticky lg:top-4"
+      id="step-pane"
+      aria-labelledby="step-pane-title"
     >
-      <input type="hidden" name="step_id" value={@step.id} />
-      <label class="flex flex-col text-xs" for="complete-step-minutes">
-        Total time this step took (minutes, optional)
-        <input
-          type="number"
-          name="minutes"
-          id="complete-step-minutes"
-          min="1"
-          max="10000"
-          value={if @step.logged_minutes > 0, do: @step.logged_minutes, else: @step.minutes}
-          class="input input-sm w-40"
-          phx-mounted={JS.focus()}
+      <p class="text-xs text-base-content/80">Step {@pane.step.position}</p>
+
+      <%= if @pane.form do %>
+        <.form for={@pane.form} id="step-edit-form" phx-change="validate_step" phx-submit="save_step">
+          <.input field={@pane.form[:title]} label="Title" />
+          <.duration_slider
+            id={"step-edit-minutes-#{@pane.step.id}"}
+            name={@pane.form[:minutes].name}
+            label="Estimate"
+            value={form_minutes(@pane.form[:minutes].value, @pane.step.minutes)}
+            max={10_000}
+            hint="Drag or use the arrow keys. Big steps take longer to adjust: about an hour per notch above a day."
+          />
+          <div class="flex gap-2">
+            <.button variant="primary">Save</.button>
+            <button type="button" class="btn" phx-click="cancel_edit_step">Cancel</button>
+          </div>
+        </.form>
+      <% else %>
+        <h3 class="text-lg font-semibold" id="step-pane-title">{@pane.step.title}</h3>
+        <p :for={note <- @pane.step.notes} class="text-xs text-success">{note}</p>
+        <%= case @pane.step.status do %>
+          <% :done -> %>
+            <p class="mt-1 text-sm">
+              Done {Calendar.strftime(@pane.step.completed_on, "%d %b %Y")}
+              {if @pane.step.actual_minutes,
+                do:
+                  "· took #{duration_text(@pane.step.actual_minutes)} (estimate #{duration_text(@pane.step.minutes)})"}
+            </p>
+          <% :skipped -> %>
+            <p class="mt-1 text-sm">
+              Marked as already known on {Calendar.strftime(@pane.step.completed_on, "%d %b %Y")}.
+            </p>
+          <% :todo -> %>
+            <.step_meter
+              id="pane-meter"
+              step={@pane.step}
+              left={@left}
+              minutes_per_day={@minutes_per_day}
+              pace={@pace}
+            />
+        <% end %>
+
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button
+            :if={@pane.step.status == :todo and @can_start?}
+            type="button"
+            class="btn btn-sm btn-primary"
+            phx-click="start_session"
+            phx-value-id={@pane.step.id}
+            id="pane-start"
+          >
+            <.icon name="hero-play" class="size-4" /> Start session
+          </button>
+          <span :if={@running?} class="badge badge-primary">session running</span>
+          <button
+            :if={@pane.step.status == :todo}
+            type="button"
+            class="btn btn-sm"
+            phx-click="open_log"
+            phx-value-id={@pane.step.id}
+            id="pane-log"
+          >
+            <.icon name="hero-clock" class="size-4" /> Log time
+          </button>
+          <button
+            :if={@pane.step.status == :todo}
+            type="button"
+            class="btn btn-sm"
+            phx-click="ask_confirm"
+            phx-value-action="complete_step"
+            phx-value-id={@pane.step.id}
+            id="pane-complete"
+          >
+            <.icon name="hero-check" class="size-4" /> Mark done
+          </button>
+          <button
+            :if={@pane.step.status == :todo}
+            type="button"
+            class="btn btn-sm btn-ghost"
+            phx-click="know_step"
+            phx-value-id={@pane.step.id}
+            id="pane-know"
+          >
+            I know this
+          </button>
+          <button
+            :if={@pane.step.status != :todo}
+            type="button"
+            class="btn btn-sm btn-ghost"
+            phx-click="reopen_step"
+            phx-value-id={@pane.step.id}
+            id="pane-reopen"
+          >
+            <.icon name="hero-arrow-uturn-left" class="size-4" /> Undo
+          </button>
+        </div>
+        <.log_form
+          :if={@logging == @pane.step.id}
+          step={@pane.step}
+          id="pane-log-form"
+          minutes_per_day={@minutes_per_day}
         />
-      </label>
-      <button class="btn btn-sm btn-primary">Mark done</button>
-      <button type="button" class="btn btn-sm btn-ghost" phx-click="cancel_complete">Cancel</button>
-    </form>
+
+        <div class="mt-3 flex gap-2 border-t border-base-300 pt-3">
+          <button type="button" class="btn btn-xs btn-ghost" phx-click="edit_step" id="edit-step">
+            <.icon name="hero-pencil-square" class="size-4" /> Edit step
+          </button>
+          <button
+            type="button"
+            class="btn btn-xs btn-ghost text-error"
+            phx-click="ask_confirm"
+            phx-value-action="delete_step"
+            phx-value-id={@pane.step.id}
+            id="delete-step"
+          >
+            <.icon name="hero-trash" class="size-4" /> Delete step
+          </button>
+        </div>
+      <% end %>
+
+      <h4 class="mt-4 font-semibold">Sessions ({length(@pane.sessions)})</h4>
+      <p :if={@pane.sessions == []} class="text-sm text-base-content/75">
+        No time logged on this step yet.
+      </p>
+      <ul class="mt-2 space-y-2" id="step-sessions">
+        <li
+          :for={session <- @pane.sessions}
+          class="rounded-box border border-base-300 bg-base-100 p-3 text-sm"
+          id={"session-#{session.id}"}
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-medium">
+              {Calendar.strftime(session.started_at, "%a %d %b, %H:%M")}–{Calendar.strftime(
+                session.ended_at,
+                "%H:%M"
+              )}
+            </span>
+            <span class="font-semibold">{duration_text(session.minutes)}</span>
+          </div>
+          <div class="mt-1 flex flex-wrap gap-1">
+            <span :if={StudySession.stopped_early?(session)} class="badge badge-xs badge-warning">
+              stopped early: {session.minutes} of {session.target_minutes} min
+            </span>
+            <span :if={is_nil(session.target_minutes)} class="badge badge-xs badge-ghost">logged by hand</span>
+          </div>
+          <%= if @pane.editing_session_id == session.id do %>
+            <form phx-submit="save_session_note" class="mt-2 space-y-2" id="session-note-edit">
+              <input type="hidden" name="session_id" value={session.id} />
+              <label for="session-note-edit-text" class="sr-only">Note</label>
+              <textarea
+                name="note"
+                id="session-note-edit-text"
+                rows="3"
+                maxlength="2000"
+                class="textarea textarea-sm w-full"
+                phx-mounted={JS.focus()}
+              >{session.note}</textarea>
+              <div class="flex gap-2">
+                <button class="btn btn-xs btn-primary">Save note</button>
+                <button type="button" class="btn btn-xs" phx-click="cancel_session_note">Cancel</button>
+              </div>
+            </form>
+          <% else %>
+            <p
+              :if={session.note not in [nil, ""]}
+              class="mt-1 whitespace-pre-line text-base-content/90"
+            >
+              {session.note}
+            </p>
+            <div class="mt-1 flex gap-1">
+              <button
+                type="button"
+                class="btn btn-xs btn-ghost"
+                phx-click="edit_session_note"
+                phx-value-id={session.id}
+                id={"edit-note-#{session.id}"}
+              >
+                <.icon name="hero-pencil" class="size-3" /> {if session.note in [nil, ""],
+                  do: "Add note",
+                  else: "Edit note"}
+              </button>
+              <button
+                type="button"
+                class="btn btn-xs btn-ghost"
+                phx-click="ask_confirm"
+                phx-value-action="delete_session"
+                phx-value-id={session.id}
+                id={"delete-session-#{session.id}"}
+                aria-label="Delete this session"
+              >
+                <.icon name="hero-trash" class="size-3" /> Delete
+              </button>
+            </div>
+          <% end %>
+        </li>
+      </ul>
+    </aside>
     """
   end
 
   attr :step, :map, required: true
   attr :next?, :boolean, required: true
   attr :running?, :boolean, required: true
-  attr :can_start?, :boolean, required: true
-  attr :completing?, :boolean, required: true
+  attr :selected?, :boolean, required: true
   attr :minutes_per_day, :integer, required: true
   attr :labels, :map, required: true
 
@@ -592,10 +858,11 @@ defmodule SkillPathWeb.PathComponents do
     ~H"""
     <li
       class={[
-        "flex gap-3 rounded-box border p-3",
-        @running? && "border-primary bg-primary/5",
-        @step.status != :todo && "border-base-300 bg-base-200",
-        (@step.status == :todo and not @running?) && "border-base-300"
+        "flex gap-3 rounded-box border p-3 transition",
+        @selected? && "border-primary ring-2 ring-primary/30",
+        not @selected? && @running? && "border-primary bg-primary/5",
+        (not @selected? and not @running? and @step.status != :todo) && "border-base-300 bg-base-200",
+        (not @selected? and not @running? and @step.status == :todo) && "border-base-300"
       ]}
       id={"active-steps-#{@step.position}"}
     >
@@ -613,7 +880,20 @@ defmodule SkillPathWeb.PathComponents do
       />
       <div class="flex-1">
         <div class="flex flex-wrap items-center gap-2">
-          <span class={["font-medium", @step.status != :todo && "line-through decoration-1"]}>{@step.title}</span>
+          <button
+            type="button"
+            class={[
+              "link link-hover text-left font-medium",
+              @step.status != :todo && "line-through decoration-1"
+            ]}
+            phx-click="select_step"
+            phx-value-id={@step.id}
+            aria-pressed={to_string(@selected?)}
+            aria-controls="step-pane"
+            id={"select-step-#{@step.id}"}
+          >
+            {@step.title}
+          </button>
           <span class={["badge badge-xs", state_class(@state)]}>{state_label(@state)}</span>
           <span :if={@next? and @state != :running} class="badge badge-xs badge-primary badge-outline">up next</span>
           <.goal_badge :for={goal_id <- @step.serves} info={@labels[goal_id]} />
@@ -622,73 +902,36 @@ defmodule SkillPathWeb.PathComponents do
           <%= case @step.status do %>
             <% :done -> %>
               Done {Calendar.strftime(@step.completed_on, "%d %b")}
-              {if @step.actual_minutes,
-                do:
-                  "· took #{duration_text(@step.actual_minutes)} (estimate #{duration_text(@step.minutes)})"}
+              {if @step.actual_minutes, do: "· took #{duration_text(@step.actual_minutes)}"}
             <% :skipped -> %>
-              Already known · marked {Calendar.strftime(@step.completed_on, "%d %b")}
+              Already known
             <% :todo -> %>
               <%= if @step.logged_minutes > 0 do %>
-                {duration_text(@step.logged_minutes)} logged of about {duration_text(@step.minutes)}
+                {duration_text(@step.logged_minutes)} done of about {duration_text(@step.minutes)}
               <% else %>
                 About {duration_text(@step.minutes)} · {sessions(@step.minutes, @minutes_per_day)}
               <% end %>
           <% end %>
         </p>
-        <p :for={note <- @step.notes} :if={@step.status == :todo} class="text-xs text-success">
-          {note}
-        </p>
-        <.complete_form :if={@completing? and not @next?} step={@step} />
-      </div>
-      <div class="flex flex-col items-end gap-1">
-        <button
-          :if={@step.status == :todo and @can_start? and not @next?}
-          type="button"
-          class="btn btn-xs btn-ghost"
-          phx-click="start_session"
-          phx-value-id={@step.id}
-          id={"start-#{@step.id}"}
-          aria-label={"Start a session on #{@step.title}"}
-        >
-          <.icon name="hero-play" class="size-4" /> Start
-        </button>
-        <button
-          :if={@step.status == :todo and not @completing?}
-          type="button"
-          class="btn btn-xs btn-ghost"
-          phx-click="open_complete"
-          phx-value-id={@step.id}
-          id={"complete-#{@step.id}"}
-          aria-label={"Mark #{@step.title} done"}
-        >
-          <.icon name="hero-check" class="size-4" /> Done
-        </button>
-        <button
-          :if={@step.status == :todo and not @completing?}
-          type="button"
-          class="btn btn-xs btn-ghost"
-          phx-click="know_step"
-          phx-value-id={@step.id}
-          id={"know-#{@step.id}"}
-          aria-label={"I already know #{@step.title}"}
-        >
-          I know this
-        </button>
-        <button
-          :if={@step.status != :todo}
-          type="button"
-          class="btn btn-xs btn-ghost"
-          phx-click="reopen_step"
-          phx-value-id={@step.id}
-          id={"reopen-#{@step.id}"}
-          aria-label={"Undo: mark #{@step.title} as not done"}
-        >
-          <.icon name="hero-arrow-uturn-left" class="size-4" /> Undo
-        </button>
       </div>
     </li>
     """
   end
+
+  defp form_minutes(value, _fallback) when is_integer(value), do: value
+
+  defp form_minutes(value, fallback) when is_binary(value) do
+    case Integer.parse(value) do
+      {minutes, ""} when minutes > 0 -> minutes
+      _invalid -> fallback
+    end
+  end
+
+  defp form_minutes(_value, fallback), do: fallback
+
+  defp pace_short(pace) when pace > 1.05, do: "#{round((pace - 1) * 100)}% slower than estimated"
+  defp pace_short(pace) when pace < 0.95, do: "#{round((1 - pace) * 100)}% faster than estimated"
+  defp pace_short(_pace), do: "as estimated"
 
   defp step_state(_step, true), do: :running
   defp step_state(%{status: :done}, _running), do: :done

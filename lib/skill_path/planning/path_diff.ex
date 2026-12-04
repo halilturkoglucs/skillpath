@@ -11,9 +11,14 @@ defmodule SkillPath.Planning.PathDiff do
 
   @type t :: %__MODULE__{added: [Step.t()], removed: [PathStep.t()], kept: non_neg_integer()}
 
-  @doc "Compares the path's steps left to do with a fresh plan's steps."
-  @spec compare([PathStep.t()], [Step.t()]) :: t()
-  def compare(path_steps, plan_steps) do
+  @doc """
+  Compares the path's steps left to do with a fresh plan's steps. Steps the
+  learner deleted (`dismissed`, as `PathStep.key/1`) are not offered again.
+  """
+  @spec compare([PathStep.t()], [Step.t()], [String.t()]) :: t()
+  def compare(path_steps, plan_steps, dismissed \\ []) do
+    dismissed = MapSet.new(dismissed)
+    plan_steps = Enum.reject(plan_steps, &MapSet.member?(dismissed, PathStep.key(&1)))
     todo = Enum.filter(path_steps, &(&1.status == :todo))
     todo_keys = MapSet.new(todo, &key/1)
     plan_keys = MapSet.new(plan_steps, &key/1)
@@ -30,5 +35,5 @@ defmodule SkillPath.Planning.PathDiff do
   def empty?(%__MODULE__{added: [], removed: []}), do: true
   def empty?(%__MODULE__{}), do: false
 
-  defp key(step), do: {Enum.sort(step.skill_ids), step.to_level}
+  defp key(step), do: PathStep.key(step)
 end

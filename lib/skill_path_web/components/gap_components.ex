@@ -318,8 +318,8 @@ defmodule SkillPathWeb.GapComponents do
         to learn
       </span>
       <span class="inline-flex items-center gap-1">
-        <span class={["inline-block h-2.5 w-5 rounded-sm", segment_class(:beyond)]} aria-hidden="true"></span>
-        beyond the goal
+        <span class={["inline-block h-2.5 w-5 rounded-sm", segment_class(:next)]} aria-hidden="true"></span>
+        next levels, not needed yet
       </span>
     </div>
     """
@@ -343,7 +343,7 @@ defmodule SkillPathWeb.GapComponents do
   attr :target, :integer, required: true
 
   # A four-step track: solid for levels you have, striped for levels to learn,
-  # empty beyond the goal. Patterns as well as colours, and the text says it too.
+  # empty for the next levels the goal does not need yet. Patterns as well as colours, and the text says it too.
   defp level_track(assigns) do
     assigns = assign(assigns, :steps, assigns.target - assigns.current)
 
@@ -367,14 +367,14 @@ defmodule SkillPathWeb.GapComponents do
 
   defp segment(i, current, _target) when i <= current, do: :have
   defp segment(i, _current, target) when i <= target, do: :learn
-  defp segment(_i, _current, _target), do: :beyond
+  defp segment(_i, _current, _target), do: :next
 
   defp segment_class(:have), do: "bg-success"
 
   defp segment_class(:learn),
     do: "border border-warning bg-[repeating-linear-gradient(135deg,var(--color-warning)_0_3px,transparent_3px_6px)]"
 
-  defp segment_class(:beyond), do: "border border-base-content/30"
+  defp segment_class(:next), do: "border border-base-content/30"
 
   # "New" reads better than "None" for a skill you have not started.
   defp from_name(0), do: "New"

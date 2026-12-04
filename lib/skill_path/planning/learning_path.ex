@@ -24,6 +24,7 @@ defmodule SkillPath.Planning.LearningPath do
     field :started_on, :date
     field :paused_on, :date
     field :paused_days, :integer, default: 0
+    field :dismissed_steps, {:array, :string}, default: []
 
     belongs_to :profile, Profile
     has_many :steps, PathStep, preload_order: [asc: :position]

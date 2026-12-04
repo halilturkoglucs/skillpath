@@ -2,6 +2,8 @@ defmodule SkillPath.Profiles.PlanGoal do
   @moduledoc """
   The single goal a plan is built for, merged from one to three goals.
 
+  Completed goals keep their label (G1, G2…) but add no targets.
+
   Rule-based merge: the union of all targets; when goals ask for the same
   skill, the higher level wins and the skill is counted once. Each target
   records which goals it serves, so a step can show `[G1][G2]` and skills
@@ -20,6 +22,7 @@ defmodule SkillPath.Profiles.PlanGoal do
   def merge(goals) do
     targets =
       goals
+      |> Enum.filter(&is_nil(&1.completed_on))
       |> Enum.flat_map(fn goal -> Enum.map(goal.targets, &{&1.skill_id, &1.level, goal.id}) end)
       |> Enum.group_by(fn {skill_id, _, _} -> skill_id end)
       |> Enum.map(fn {skill_id, entries} ->

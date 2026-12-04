@@ -231,12 +231,6 @@ defmodule SkillPathWeb.ProfileComponents do
 
   defp to_int(_value, default), do: default
 
-  @doc ~s(Minutes as text, for example "20 min" or "1 h 30 min".)
-  @spec duration_text(non_neg_integer()) :: String.t()
-  def duration_text(minutes) when minutes < 60, do: "#{minutes} min"
-  def duration_text(minutes) when rem(minutes, 60) == 0, do: "#{div(minutes, 60)} h"
-  def duration_text(minutes), do: "#{div(minutes, 60)} h #{rem(minutes, 60)} min"
-
   defp minutes_hint(minutes) when minutes <= 15, do: "A quick daily habit. Small steps still add up."
   defp minutes_hint(minutes) when minutes <= 25, do: "20 minutes before standup goes a long way."
   defp minutes_hint(minutes) when minutes <= 45, do: "A focused session most days. Steady progress."
@@ -266,19 +260,47 @@ defmodule SkillPathWeb.ProfileComponents do
           <span class="badge badge-ghost">{length(@profile.skills)}</span>
         </h2>
 
-        <form id="skill-search" phx-change="search_skill" phx-submit="search_skill" class="flex gap-2">
-          <input
-            type="search"
-            name="q"
-            value={@query}
-            placeholder="Search skills, e.g. postgres, react, k8s"
-            phx-debounce="200"
-            autocomplete="off"
-            class="input input-sm flex-1"
-          />
-          <select name="level" class="select select-sm w-36">
-            {Phoenix.HTML.Form.options_for_select(Level.options(), @new_level)}
-          </select>
+        <form
+          id="skill-search"
+          phx-change="search_skill"
+          phx-submit="submit_skill"
+          class="rounded-box border border-dashed border-base-300 p-3"
+          aria-labelledby="add-skill-title"
+        >
+          <p class="mb-2 text-sm font-medium" id="add-skill-title">
+            <.icon name="hero-plus-circle" class="size-4" /> Add a skill you have
+          </p>
+          <div class="flex flex-wrap items-end gap-2">
+            <label class="flex flex-1 flex-col text-xs" for="skill-search-q">
+              Skill
+              <input
+                type="search"
+                name="q"
+                id="skill-search-q"
+                value={@query}
+                placeholder="e.g. postgres, react, k8s"
+                phx-debounce="200"
+                autocomplete="off"
+                class="input input-sm w-full min-w-48"
+              />
+            </label>
+            <label class="flex flex-col text-xs" for="skill-search-level">
+              Your level
+              <select name="level" id="skill-search-level" class="select select-sm w-36">
+                {Phoenix.HTML.Form.options_for_select(Level.options(), @new_level)}
+              </select>
+            </label>
+            <button
+              class="btn btn-sm btn-primary"
+              id="submit-skill"
+              disabled={String.trim(@query) == ""}
+            >
+              <.icon name="hero-plus" class="size-4" /> Add
+            </button>
+          </div>
+          <p class="mt-1 text-xs text-base-content/75">
+            Type to search the catalog, then pick a match below or press Add for the best match.
+          </p>
         </form>
 
         <div :if={@query != ""} id="skill-results" class="flex flex-wrap gap-2">
@@ -304,7 +326,7 @@ defmodule SkillPathWeb.ProfileComponents do
         </div>
 
         <div :if={@profile.skills == []} class="text-sm text-base-content/75">
-          No skills yet. Search above to add them; import from a CV, CSV or GitHub is coming next.
+          No skills yet. Add them above; import from a CV, CSV or GitHub is coming next.
         </div>
 
         <.bulk_bar list="skills" selected={@checked} noun="skills">
@@ -461,7 +483,8 @@ defmodule SkillPathWeb.ProfileComponents do
     assigns =
       assigns
       |> assign(:labels, PlanGoal.goal_info(assigns.plan_goal))
-      |> assign(:full?, length(assigns.profile.goals) >= Profiles.max_goals())
+      |> assign(:open_count, Profiles.open_goal_count(assigns.profile))
+      |> assign(:full?, Profiles.open_goal_count(assigns.profile) >= Profiles.max_goals())
 
     ~H"""
     <section
@@ -474,7 +497,7 @@ defmodule SkillPathWeb.ProfileComponents do
           <h2 class="card-title text-base" id="goals-title">
             <.icon name="hero-flag" class="size-5" /> Goals
             <span class="badge badge-ghost">
-              {length(@profile.goals)} {if length(@profile.goals) == 1, do: "goal", else: "goals"} · up to {Profiles.max_goals()}
+              {@open_count} open {if @open_count == 1, do: "goal", else: "goals"} · up to {Profiles.max_goals()}
             </span>
           </h2>
           <label :if={length(@profile.goals) > 1} class="flex items-center gap-2 text-sm">
@@ -488,6 +511,15 @@ defmodule SkillPathWeb.ProfileComponents do
         </div>
 
         <.bulk_bar list="goals" selected={@checked} noun="goals">
+          <button
+            type="button"
+            class="btn btn-xs btn-success"
+            phx-click="ask_confirm"
+            phx-value-action="complete_goals"
+            id="bulk-complete-goals"
+          >
+            <.icon name="hero-check-badge" class="size-4" /> Mark complete
+          </button>
           <button
             type="button"
             class="btn btn-xs btn-error"
@@ -508,7 +540,8 @@ defmodule SkillPathWeb.ProfileComponents do
           class={[
             "rounded-box border p-3",
             goal.id == @editing_goal_id && "border-primary",
-            goal.id != @editing_goal_id && "border-base-300"
+            goal.id != @editing_goal_id && "border-base-300",
+            goal.completed_on && "bg-base-200"
           ]}
           id={"goal-#{goal.id}"}
           aria-labelledby={"goal-title-#{goal.id}"}
@@ -519,6 +552,14 @@ defmodule SkillPathWeb.ProfileComponents do
               <div class="flex flex-wrap items-center gap-1">
                 <.goal_badge info={@labels[goal.id]} size="badge-sm" />
                 <span class="badge badge-outline badge-sm">{kind_label(goal.kind)}</span>
+                <span
+                  :if={goal.completed_on}
+                  class="badge badge-success badge-sm"
+                  id={"goal-completed-#{goal.id}"}
+                >
+                  <.icon name="hero-check-badge-mini" class="size-3" />
+                  Completed {Calendar.strftime(goal.completed_on, "%d %b %Y")}
+                </span>
               </div>
               <h3 class="mt-1 font-medium" id={"goal-title-#{goal.id}"}>{goal.title}</h3>
               <p :if={goal.description not in [nil, ""]} class="text-sm text-base-content/80">
@@ -526,6 +567,27 @@ defmodule SkillPathWeb.ProfileComponents do
               </p>
             </div>
             <div class="flex gap-1">
+              <button
+                :if={is_nil(goal.completed_on)}
+                type="button"
+                class="btn btn-xs btn-ghost"
+                phx-click="ask_confirm"
+                phx-value-action="complete_goal"
+                phx-value-id={goal.id}
+                id={"complete-goal-#{goal.id}"}
+              >
+                <.icon name="hero-check-badge" class="size-4" /> Mark complete
+              </button>
+              <button
+                :if={goal.completed_on}
+                type="button"
+                class="btn btn-xs btn-ghost"
+                phx-click="reopen_goal"
+                phx-value-id={goal.id}
+                id={"reopen-goal-#{goal.id}"}
+              >
+                <.icon name="hero-arrow-uturn-left" class="size-4" /> Reopen
+              </button>
               <button
                 :if={goal.id != @editing_goal_id}
                 type="button"

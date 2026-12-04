@@ -234,9 +234,9 @@ defmodule SkillPath.Planning do
   end
 
   @doc "Starts a timed session on a step. One at a time, and not while the path is paused."
-  @spec start_session(LearningPath.t(), pos_integer(), DateTime.t()) ::
+  @spec start_session(LearningPath.t(), pos_integer(), DateTime.t(), pos_integer() | nil) ::
           {:ok, StudySession.t()} | {:error, :paused | :already_running | :not_found | :finished}
-  def start_session(path, step_id, now \\ DateTime.utc_now()) do
+  def start_session(path, step_id, now \\ DateTime.utc_now(), target_minutes \\ nil) do
     with :ok <- not_paused(path),
          {:ok, step} <- fetch_step(path, step_id),
          :ok <- todo(step),
@@ -244,7 +244,8 @@ defmodule SkillPath.Planning do
       Repo.insert(%StudySession{
         learning_path_id: path.id,
         path_step_id: step.id,
-        started_at: DateTime.truncate(now, :second)
+        started_at: DateTime.truncate(now, :second),
+        target_minutes: target_minutes || path.minutes_per_day
       })
     else
       %StudySession{} -> {:error, :already_running}
@@ -284,30 +285,126 @@ defmodule SkillPath.Planning do
   end
 
   @doc "Logs time on a step after the fact, for a session without the timer."
-  @spec log_minutes(LearningPath.t(), pos_integer(), integer(), DateTime.t()) ::
-          {:ok, StudySession.t()} | {:error, :invalid_minutes | :not_found | :finished}
-  def log_minutes(path, step_id, minutes, now \\ DateTime.utc_now())
+  @spec log_minutes(LearningPath.t(), pos_integer(), integer(), String.t() | nil, DateTime.t()) ::
+          {:ok, StudySession.t()} | {:error, :invalid_minutes | :not_found | :finished | Ecto.Changeset.t()}
+  def log_minutes(path, step_id, minutes, note \\ nil, now \\ DateTime.utc_now())
 
-  def log_minutes(path, step_id, minutes, now) when is_integer(minutes) and minutes in 1..@max_session_minutes do
+  def log_minutes(path, step_id, minutes, note, now) when is_integer(minutes) and minutes in 1..@max_session_minutes do
     with {:ok, step} <- fetch_step(path, step_id),
          :ok <- todo(step) do
       now = DateTime.truncate(now, :second)
 
+      session = %StudySession{
+        learning_path_id: path.id,
+        path_step_id: step.id,
+        started_at: DateTime.shift(now, minute: -minutes),
+        ended_at: now,
+        minutes: minutes
+      }
+
       Repo.transaction(fn ->
         add_logged(step.id, minutes)
-
-        Repo.insert!(%StudySession{
-          learning_path_id: path.id,
-          path_step_id: step.id,
-          started_at: DateTime.shift(now, minute: -minutes),
-          ended_at: now,
-          minutes: minutes
-        })
+        session |> StudySession.note_changeset(%{note: note}) |> insert_or_rollback()
       end)
     end
   end
 
-  def log_minutes(_path, _step_id, _minutes, _now), do: {:error, :invalid_minutes}
+  def log_minutes(_path, _step_id, _minutes, _note, _now), do: {:error, :invalid_minutes}
+
+  @doc "A step's finished sessions, newest first."
+  @spec step_sessions(LearningPath.t(), pos_integer()) :: [StudySession.t()]
+  def step_sessions(%LearningPath{id: path_id}, step_id) do
+    Repo.all(
+      from s in StudySession,
+        where: s.learning_path_id == ^path_id and s.path_step_id == ^step_id and not is_nil(s.ended_at),
+        order_by: [desc: s.started_at, desc: s.id]
+    )
+  end
+
+  @doc "Sets the note on one of the path's sessions, running or finished."
+  @spec update_session_note(LearningPath.t(), pos_integer(), String.t()) ::
+          {:ok, StudySession.t()} | {:error, Ecto.Changeset.t() | :not_found}
+  def update_session_note(%LearningPath{} = path, session_id, note) do
+    with {:ok, session} <- fetch_session(path, session_id) do
+      session |> StudySession.note_changeset(%{note: note}) |> Repo.update()
+    end
+  end
+
+  @doc "Deletes a logged session and takes its minutes off the step."
+  @spec delete_session(LearningPath.t(), pos_integer()) :: {:ok, StudySession.t()} | {:error, :not_found}
+  def delete_session(%LearningPath{} = path, session_id) do
+    with {:ok, session} <- fetch_session(path, session_id) do
+      Repo.transaction(fn ->
+        minutes = session.minutes || 0
+
+        Repo.update_all(
+          from(s in PathStep,
+            where: s.id == ^session.path_step_id,
+            update: [set: [logged_minutes: fragment("MAX(? - ?, 0)", s.logged_minutes, ^minutes)]]
+          ),
+          []
+        )
+
+        Repo.delete!(session)
+      end)
+    end
+  end
+
+  defp insert_or_rollback(changeset) do
+    case Repo.insert(changeset) do
+      {:ok, record} -> record
+      {:error, changeset} -> Repo.rollback(changeset)
+    end
+  end
+
+  # One row at a time, lowest first, so the unique position index never
+  # sees two steps on the same number.
+  defp close_gap_after(steps, position) do
+    for later <- steps, later.position > position do
+      Repo.update_all(from(s in PathStep, where: s.id == ^later.id), set: [position: later.position - 1])
+    end
+  end
+
+  defp fetch_session(%LearningPath{id: path_id}, session_id) do
+    case Repo.get_by(StudySession, id: session_id, learning_path_id: path_id) do
+      nil -> {:error, :not_found}
+      session -> {:ok, session}
+    end
+  end
+
+  ## Editing steps
+
+  @doc "Changes a step's title or estimate."
+  @spec update_step(LearningPath.t(), pos_integer(), map()) ::
+          {:ok, PathStep.t()} | {:error, Ecto.Changeset.t() | :not_found}
+  def update_step(path, step_id, attrs) do
+    with {:ok, step} <- fetch_step(path, step_id) do
+      step |> PathStep.edit_changeset(attrs) |> Repo.update()
+    end
+  end
+
+  @doc "A changeset for the step edit form."
+  @spec change_step(PathStep.t(), map()) :: Ecto.Changeset.t()
+  def change_step(%PathStep{} = step, attrs \\ %{}), do: PathStep.edit_changeset(step, attrs)
+
+  @doc """
+  Deletes a step and its sessions, closes the gap in the numbering, and
+  remembers the step so a re-plan does not add it back.
+  """
+  @spec delete_step(LearningPath.t(), pos_integer()) :: {:ok, LearningPath.t()} | {:error, :not_found}
+  def delete_step(%LearningPath{} = path, step_id) do
+    with {:ok, step} <- fetch_step(path, step_id) do
+      Repo.transaction(fn ->
+        Repo.delete!(step)
+        close_gap_after(path.steps, step.position)
+
+        path
+        |> Ecto.Changeset.change(dismissed_steps: Enum.uniq([PathStep.key(step) | path.dismissed_steps]))
+        |> Repo.update!()
+        |> Repo.preload([:steps, :revisions], force: true)
+      end)
+    end
+  end
 
   @doc "Minutes and sessions logged in the 7 days up to now."
   @spec week_summary(LearningPath.t(), DateTime.t()) :: %{sessions: non_neg_integer(), minutes: non_neg_integer()}
@@ -373,6 +470,8 @@ defmodule SkillPath.Planning do
         today \\ Date.utc_today()
       ) do
     plan = Builder.build(path.strategy, gaps, tree, schedule(profile, today), profile.preferences.weak_spots)
+    dismissed = MapSet.new(path.dismissed_steps)
+    plan = %{plan | steps: Enum.reject(plan.steps, &MapSet.member?(dismissed, PathStep.key(&1)))}
     %{diff: PathDiff.compare(path.steps, plan.steps), plan: plan}
   end
 

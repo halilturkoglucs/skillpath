@@ -195,5 +195,31 @@ defmodule SkillPath.PlanningTest do
       assert %{paused_on: nil, paused_days: 10} = path
       assert {:error, :not_paused} = Planning.resume_path(path)
     end
+
+    test "deleting a step renumbers the rest and keeps it out of re-plans", %{profile: profile} do
+      tree = Catalog.tree()
+      gaps = Planning.gap_analysis(profile, tree)
+      %{plans: [fastest | _]} = Planning.preview_plans(profile, gaps, tree)
+      {:ok, path} = Planning.start_path(profile, fastest)
+      [first | rest] = path.steps
+      {:ok, _} = Planning.log_minutes(path, first.id, 30)
+
+      {:ok, path} = Planning.delete_step(path, first.id)
+      assert Enum.map(path.steps, & &1.position) == Enum.to_list(1..length(rest))
+      assert Planning.step_sessions(path, first.id) == []
+      assert %{diff: diff} = Planning.path_changes(path, profile, gaps, tree)
+      assert PathDiff.empty?(diff)
+    end
+
+    test "editing a step validates title and estimate", %{profile: profile} do
+      tree = Catalog.tree()
+      %{plans: [fastest | _]} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree)
+      {:ok, path} = Planning.start_path(profile, fastest)
+      [first | _] = path.steps
+
+      assert {:ok, %{title: "Mine", minutes: 60}} = Planning.update_step(path, first.id, %{title: "Mine", minutes: 60})
+      assert {:error, %Ecto.Changeset{}} = Planning.update_step(path, first.id, %{minutes: 0})
+      assert {:error, :not_found} = Planning.update_step(path, -1, %{title: "X"})
+    end
   end
 end

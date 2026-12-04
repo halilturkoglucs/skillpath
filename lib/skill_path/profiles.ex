@@ -145,6 +145,45 @@ defmodule SkillPath.Profiles do
     count
   end
 
+  @doc """
+  Marks goals complete. They keep their label but stop adding targets, so
+  their gaps leave the plan; a re-plan then offers to drop their steps.
+  """
+  @spec complete_goals(Profile.t(), [pos_integer()], Date.t()) :: non_neg_integer()
+  def complete_goals(%Profile{id: profile_id}, goal_ids, today \\ Date.utc_today()) when is_list(goal_ids) do
+    {count, _} =
+      Repo.update_all(
+        from(g in Goal, where: g.profile_id == ^profile_id and g.id in ^goal_ids and is_nil(g.completed_on)),
+        set: [completed_on: today]
+      )
+
+    count
+  end
+
+  @doc "Reopens a completed goal, unless that would make more than the maximum open goals."
+  @spec reopen_goal(Profile.t(), pos_integer()) :: :ok | {:error, :too_many_goals | :not_found}
+  def reopen_goal(%Profile{id: profile_id}, goal_id) do
+    cond do
+      goal_count(profile_id) >= @max_goals ->
+        {:error, :too_many_goals}
+
+      reopen(profile_id, goal_id) == {0, nil} ->
+        {:error, :not_found}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp reopen(profile_id, goal_id) do
+    query = from(g in Goal, where: g.profile_id == ^profile_id and g.id == ^goal_id)
+    Repo.update_all(query, set: [completed_on: nil])
+  end
+
+  @doc "How many goals are still open (not completed)."
+  @spec open_goal_count(Profile.t()) :: non_neg_integer()
+  def open_goal_count(%Profile{goals: goals}) when is_list(goals), do: Enum.count(goals, &is_nil(&1.completed_on))
+
   @doc "Adds a target skill to a goal, or changes its level."
   @spec put_goal_target(Goal.t(), pos_integer(), Level.t()) ::
           {:ok, Goal.t()} | {:error, Ecto.Changeset.t()}
@@ -219,5 +258,7 @@ defmodule SkillPath.Profiles do
     |> Repo.update()
   end
 
-  defp goal_count(profile_id), do: Repo.aggregate(from(g in Goal, where: g.profile_id == ^profile_id), :count)
+  # Completed goals do not count towards the limit.
+  defp goal_count(profile_id),
+    do: Repo.aggregate(from(g in Goal, where: g.profile_id == ^profile_id and is_nil(g.completed_on)), :count)
 end
