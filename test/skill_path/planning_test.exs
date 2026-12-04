@@ -45,4 +45,27 @@ defmodule SkillPath.PlanningTest do
     assert %{serves: []} = Enum.find(result.gaps, &(&1.skill.name == "Kubernetes"))
     assert %{target: 4, serves: [_]} = Enum.find(result.gaps, &(&1.skill.name == "Elixir"))
   end
+
+  describe "learning paths" do
+    test "previews three plans and recommends one", %{profile: profile} do
+      tree = Catalog.tree()
+      preview = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree, ~D[2026-12-07])
+
+      assert Enum.map(preview.plans, & &1.strategy) == [:fastest, :foundations, :project]
+      assert preview.recommendation.strategy in [:fastest, :foundations, :project]
+    end
+
+    test "starting a path stores its steps and archives the previous path", %{profile: profile} do
+      tree = Catalog.tree()
+      %{plans: [fastest, _, project]} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree)
+
+      assert {:ok, first} = Planning.start_path(profile, fastest, "why")
+      assert length(first.steps) == length(fastest.steps)
+      assert Enum.map(first.steps, & &1.position) == Enum.to_list(1..length(fastest.steps))
+
+      assert {:ok, second} = Planning.start_path(profile, project)
+      assert Planning.active_path(profile).id == second.id
+      assert SkillPath.Repo.get!(SkillPath.Planning.LearningPath, first.id).status == :archived
+    end
+  end
 end

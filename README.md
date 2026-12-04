@@ -30,7 +30,7 @@ Updated with every feature commit. Full plan: [`docs/plan.md`](docs/plan.md).
 | 1. Onboarding imports (CSV, CV, GitHub, review screen) | Not started |
 | Preferences ("what matters to you") and up to 3 goals merged into one combined goal | Done (rule-based; AI reading of free text not started) |
 | 2. Gap analysis: missing and below-level skills, implied parent levels, home-stack credit, foundational prerequisites, transfer from sibling skills; remove, restore or add skills | Done (rule-based) |
-| 3. Learning path (three strategies) | Not started |
+| 3. Learning path: three strategies (fastest, foundations first, learn by building), one recommended with a reason, time per step in daily sessions, finish date, start or switch a path | Done (rule-based) |
 | 4. Progress check and drift detection | Not started |
 | 5. Agent feature (retries, routing, fallback) | Not started |
 | Security hardening around the LLM | Planned, see plan |

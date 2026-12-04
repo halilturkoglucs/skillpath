@@ -6,6 +6,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
   use SkillPathWeb, :live_view
 
   import SkillPathWeb.GapComponents
+  import SkillPathWeb.PathComponents
   import SkillPathWeb.ProfileComponents
 
   alias SkillPath.Catalog
@@ -26,6 +27,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
      |> assign(:exact_match?, false)
      |> assign(:new_level, :intermediate)
      |> assign(:editing_basics, false)
+     |> assign(:selected_strategy, nil)
      |> assign(:goal_form, to_form(Goal.changeset(%Goal{}, %{kind: :role})))
      |> load_profile(id)}
   end
@@ -151,6 +153,25 @@ defmodule SkillPathWeb.ProfileLive.Show do
     end
   end
 
+  def handle_event("select_strategy", %{"strategy" => strategy}, socket) do
+    {:noreply, assign(socket, :selected_strategy, parse_strategy(strategy, socket.assigns.selected_strategy))}
+  end
+
+  def handle_event("start_path", %{"strategy" => strategy}, socket) do
+    %{preview: preview, profile: profile} = socket.assigns
+    strategy = parse_strategy(strategy, preview.recommendation.strategy)
+    plan = Enum.find(preview.plans, &(&1.strategy == strategy))
+    reason = if strategy == preview.recommendation.strategy, do: preview.recommendation.reason
+
+    case Planning.start_path(profile, plan, reason) do
+      {:ok, _path} ->
+        {:noreply, socket |> put_flash(:info, "Path started. Your first step is ready.") |> load_profile(profile.id)}
+
+      {:error, changeset} ->
+        {:noreply, put_flash(socket, :error, "Could not start the path: #{error_text(changeset)}")}
+    end
+  end
+
   def handle_event("delete_goal", %{"id" => goal_id}, socket) do
     goal = Profiles.get_goal!(socket.assigns.profile, String.to_integer(goal_id))
     {:ok, _} = Profiles.delete_goal(goal)
@@ -193,13 +214,28 @@ defmodule SkillPathWeb.ProfileLive.Show do
     |> assign(:page_title, profile.name)
     |> assign(:profile, profile)
     |> assign(:plan_goal, plan_goal)
-    |> assign(:gaps, Planning.gap_analysis(profile, socket.assigns.tree))
+    |> assign_gaps_and_plans(profile)
     |> assign(:excluded_skills, Enum.flat_map(profile.excluded_skill_ids, &List.wrap(socket.assigns.tree.skills[&1])))
     |> assign(:basics_form, to_form(Profiles.change_profile(profile)))
     |> assign(:preferences_form, to_form(Profiles.change_profile(profile)))
   end
 
+  defp assign_gaps_and_plans(socket, profile) do
+    gaps = Planning.gap_analysis(profile, socket.assigns.tree)
+    preview = Planning.preview_plans(profile, gaps, socket.assigns.tree)
+
+    socket
+    |> assign(:gaps, gaps)
+    |> assign(:preview, preview)
+    |> assign(:active_path, Planning.active_path(profile))
+    |> update(:selected_strategy, &(&1 || preview.recommendation.strategy))
+  end
+
   defp noreply(socket), do: {:noreply, socket}
+
+  # Maps a strategy name from the client to a known strategy, without creating atoms.
+  defp parse_strategy(value, default),
+    do: Enum.find(Planning.Builder.strategies(), default, &(Atom.to_string(&1) == value))
 
   # Maps form input to a known level without creating atoms from user input.
   defp parse_level(value), do: Enum.find(Level.all(), :intermediate, &(Atom.to_string(&1) == value))
@@ -246,6 +282,24 @@ defmodule SkillPathWeb.ProfileLive.Show do
         excluded={@excluded_skills}
         skill_names={Enum.map(@catalog, & &1.name)}
         has_targets?={@plan_goal.targets != [] or @profile.extra_targets != []}
+      />
+
+      <.active_path_card
+        :if={@active_path}
+        path={@active_path}
+        labels={PlanGoal.labels(@plan_goal)}
+        skill_names={@skill_names}
+      />
+
+      <.plans_card
+        :if={@gaps.gaps != []}
+        preview={@preview}
+        selected={@selected_strategy}
+        minutes_per_day={@profile.minutes_per_day}
+        deadline={@profile.deadline}
+        labels={PlanGoal.labels(@plan_goal)}
+        skill_names={@skill_names}
+        has_active?={@active_path != nil}
       />
     </Layouts.app>
     """

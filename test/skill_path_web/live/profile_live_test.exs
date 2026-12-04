@@ -89,5 +89,23 @@ defmodule SkillPathWeb.ProfileLiveTest do
     test "gap analysis: an unknown skill name shows an error", %{view: view} do
       assert view |> form("#add-gap-form", name: "COBOL", level: "beginner") |> render_submit() =~ "No skill named"
     end
+
+    test "learning path: compares plans, starts one and shows it", %{view: view} do
+      view |> form("#template-goal-form", template: "elixir_backend") |> render_submit()
+      assert has_element?(view, "#plan-options #plan-project")
+      assert has_element?(view, "#recommendation", "recommended")
+
+      view |> element("#plan-foundations") |> render_click()
+      assert has_element?(view, "#plan-preview", "Foundations first: first steps")
+
+      view |> element("#start-path") |> render_click()
+      assert has_element?(view, "#active-path", "Your path: Foundations first")
+      assert has_element?(view, "#plans-card", "Compare or switch plans")
+    end
+
+    test "learning path: a tampered strategy falls back safely", %{view: view} do
+      view |> form("#template-goal-form", template: "elixir_backend") |> render_submit()
+      assert render_click(view, "select_strategy", %{"strategy" => "nope"}) =~ "Choose your learning path"
+    end
   end
 end
