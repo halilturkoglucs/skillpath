@@ -103,6 +103,66 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** see `git log --grep="Decision: D5"`
 - **Looking back:**
 
+### D6. Pre-fill the profile from sources, with a review screen
+
+- **When:** day 1
+- **Area:** interface, data
+- **Context:** typing every skill by hand is slow and the main reason people drop off onboarding.
+- **Options considered:** manual entry only; import from CSV, CV, GitHub and profile exports.
+- **Choice:** each source yields claims (skill, level, years, evidence, confidence). Claims are merged per skill; conflicts get a suggested default and are approved one by one or in bulk. LinkedIn and Proxify come in as PDF exports, never scraped.
+- **Why:** onboarding becomes a review, not a form. Without AI, a dictionary and rules still extract skills. Trade-off: more parsing code.
+- **Agent's role:** the agent planned manual entry. I asked for imports, conflict highlighting and bulk approval; the agent ruled out scraping LinkedIn (login wall, terms) and proposed the evidence quotes.
+- **Commits:** see `git log --grep="Decision: D6"`
+- **Looking back:**
+
+### D7. Rule-based gaps and paths; several goals merged into one
+
+- **When:** day 1
+- **Area:** architecture
+- **Context:** gap analysis and paths must work without an LLM, and learners often have more than one goal.
+- **Options considered:** let the LLM compute gaps; compute them in code from the skill graph.
+- **Choice:** gaps in code: implied parent levels, foundational prerequisites, sibling transfer credit. 4-level scale, hours per level step. Three path strategies with one recommended. 1 to 3 goals merged into one plan goal; each step shows the goals it serves. A free-text 'what matters to you' step shapes the weights.
+- **Why:** deterministic, testable, explainable. The LLM adds what the graph cannot know (cross-stack transfer, unstructured text). Trade-off: graph parent links are not always prerequisites, so only an allow-list counts.
+- **Agent's role:** the agent proposed the algorithm. I asked for several path options, multiple goals and the free-text preference step.
+- **Commits:** see `git log --grep="Decision: D7"`
+- **Looking back:**
+
+### D8. Retries with backoff and jitter, then route by complexity
+
+- **When:** day 1
+- **Area:** agent feature
+- **Context:** the agent feature is scored on how it behaves when an LLM call fails.
+- **Options considered:** single call with rule-based fallback; retries plus a provider chain.
+- **Choice:** per provider up to 3 attempts, full jitter capped at 8 s, transient errors only, 90 s budget per chain. Simple tasks: Ollama, then claude haiku, then sonnet. Complex tasks: sonnet, then opus, then Ollama. Rules last. Every attempt is shown live in the UI; a chaos switch forces failures for the demo.
+- **Why:** graceful degradation that judges can watch. No API key needed: the claude CLI picks models with --model. Trade-off: more moving parts to test.
+- **Agent's role:** the agent proposed fallback to rules only. I asked for backoff with jitter, complexity routing and showing it in the demo.
+- **Commits:** see `git log --grep="Decision: D8"`
+- **Looking back:**
+
+### D9. LLM security: no tools, untrusted input treated as data
+
+- **When:** day 1
+- **Area:** security
+- **Context:** CVs and free text are untrusted and go to an LLM; the service runs on judges' machines.
+- **Options considered:** trust the model's output; lock down the call and validate everything.
+- **Choice:** claude -p with no tools, no settings, no MCP, no session saved, JSON schema and a budget cap, in an empty temp folder, args list and stdin. Output validated by Ecto changesets, catalog IDs only, no atoms from output, HEEx escaping. Upload limits, zip-bomb check, GitHub calls only to api.github.com. Injection fixtures in tests.
+- **Why:** prompt injection and command injection are the realistic risks here. Trade-off: stricter schemas reject some useful output.
+- **Agent's role:** I asked for the app to be secure around the LLM. The agent checked the CLI flags in claude --help and listed the threats.
+- **Commits:** see `git log --grep="Decision: D9"`
+- **Looking back:**
+
+### D10. One user, no login; every capability has an AI and a non-AI mode
+
+- **When:** day 1
+- **Area:** scope
+- **Context:** five days in a new language; the demo needs both the AI value and the fallback.
+- **Options considered:** accounts and auth; a single local user with switchable profiles.
+- **Choice:** no login, several profiles to switch between. A global AI on/off switch; each capability works in both modes.
+- **Why:** time goes into the scored parts. Trade-off: not multi-tenant.
+- **Agent's role:** the agent proposed this; I confirmed and added the AI vs non-AI comparison for every feature.
+- **Commits:** see `git log --grep="Decision: D10"`
+- **Looking back:**
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
