@@ -53,7 +53,8 @@ defmodule SkillPathWeb.ProfileComponents do
           <.summary_tile
             icon="hero-flag"
             label="Goals"
-            value={"#{@stats.goals} of 3"}
+            value={@stats.goals}
+            hint={"up to #{Profiles.max_goals()} goals"}
             tab="goals"
             profile={@profile}
           />
@@ -97,6 +98,7 @@ defmodule SkillPathWeb.ProfileComponents do
   attr :icon, :string, required: true
   attr :label, :string, required: true
   attr :value, :any, required: true
+  attr :hint, :string, default: nil
   attr :tab, :string, required: true
   attr :profile, :map, required: true
 
@@ -111,6 +113,7 @@ defmodule SkillPathWeb.ProfileComponents do
         <.icon name={@icon} class="size-4" /> {@label}
       </dt>
       <dd class="text-xl font-semibold">{@value}</dd>
+      <dd :if={@hint} class="text-xs text-base-content/75">{@hint}</dd>
     </.link>
     """
   end
@@ -468,7 +471,9 @@ defmodule SkillPathWeb.ProfileComponents do
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="card-title text-base" id="goals-title">
             <.icon name="hero-flag" class="size-5" /> Goals
-            <span class="badge badge-ghost">{length(@profile.goals)}/{Profiles.max_goals()}</span>
+            <span class="badge badge-ghost">
+              {length(@profile.goals)} {if length(@profile.goals) == 1, do: "goal", else: "goals"} · up to {Profiles.max_goals()}
+            </span>
           </h2>
           <label :if={length(@profile.goals) > 1} class="flex items-center gap-2 text-sm">
             <.select_all_box
