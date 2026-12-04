@@ -51,6 +51,8 @@ config :skill_path, SkillPathWeb.Endpoint,
 
 # Tests opt in to the AI cache, so answers never leak between tests.
 config :skill_path, :ai_cache, nil
+# Profile ids repeat across sandboxed tests, so the hourly cap is off unless a test starts its own limiter.
+config :skill_path, :assistant_limiter, nil
 
 # Disable swoosh api client as it is only required for production adapters
 config :swoosh, :api_client, false

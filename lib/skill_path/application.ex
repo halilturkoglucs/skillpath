@@ -14,6 +14,7 @@ defmodule SkillPath.Application do
       {DNSCluster, query: Application.get_env(:skill_path, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: SkillPath.PubSub},
       SkillPath.AI.Cache,
+      SkillPath.AI.RateLimit,
       # Start a worker by calling: SkillPath.Worker.start_link(arg)
       # {SkillPath.Worker, arg},
       # Start to serve requests, typically the last entry

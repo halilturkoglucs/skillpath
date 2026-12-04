@@ -36,6 +36,7 @@ Updated with every feature commit. Full plan: [`docs/plan.md`](docs/plan.md).
 | 5. Agent feature: one runner for every AI job, Claude CLI and local Ollama, retries with backoff and jitter, routing by complexity, rule-based fallback, live attempt timeline, plain-language errors with next steps, partial answers kept and flagged; jobs: profile draft, follow-up questions, step study plans | In progress |
 | 5. AI page (`/ai`): AI on/off, chaos switch (off, flaky, down), routing by complexity, provider check (Claude CLI installed, Ollama running and model pulled), answer cache size and empty, recent runs with each attempt in plain words | Done |
 | 4/5. "How am I doing?" on the path: AI (or rules) explains drift, pace and pending re-plans, with actions (update the path, resume) wired to the page; advice clears when the path changes | Done |
+| 5. Assistant box on every tab: plain-words requests become proposed changes from a per-tab allow-list, applied only when ticked (removals start unticked); 500 characters, 6 actions and 20 requests an hour per profile; rules read the same commands without AI | Done |
 | Security hardening around the LLM | Planned, see plan |
 
 ### Extensions (tie-breakers)
@@ -54,9 +55,9 @@ The service needs no API key, token or other secret. It makes these outside call
 
 | Call | When | What is sent | If it fails |
 |---|---|---|---|
-| Local `claude` CLI (Claude Code, signed in by you) | AI features: onboarding questions and draft, step study plans, goal targets | The prompt: what you wrote or uploaded, and catalog skill names | Next provider, then the rule-based version; the page says why and what to do |
+| Local `claude` CLI (Claude Code, signed in by you) | AI features: onboarding questions and draft, step study plans, goal targets, path advice, the assistant box | The prompt: what you wrote or uploaded, your skill and goal names, and catalog skill names | Next provider, then the rule-based version; the page says why and what to do |
 | Local Ollama at `localhost:11434` | When Claude is unavailable | The same prompt; it stays on your machine | Rule-based version |
-| `GET https://api.github.com/users/<name>/repos` | Only when you give a GitHub name at onboarding | The user name; no token | Setup carries on without GitHub; the page says why |
+| `GET https://api.github.com/users/<name>/repos` | Only when you give a GitHub name (setup or Sources) | The user name; no token | Setup carries on without GitHub; the page says why |
 | Local `pdftotext` (Poppler, `brew install poppler`) | Reading an uploaded PDF | Nothing leaves the machine | Paste the text instead; the page says so |
 
 Uploaded files are read once and not stored. AI answers are cached in memory (not on disk) for an hour, keyed by the exact prompt, so going back and forward does not ask the AI again. Rule-based answers are never cached, and the cache is skipped while the chaos switch is on.

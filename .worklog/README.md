@@ -164,6 +164,14 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 - **Why:** fewer fields before value; one import path whether at setup or later. Trade-off: imports after setup skip the AI draft and add claims only.
 - **Agent's role:** I asked for the basics behind a button in setup and for sources to be addable later; the agent chose the card, the review step and the shared components.
 
+### D20. Ask in plain words on every tab; the AI proposes, the learner applies
+
+- **When:** day 1 · **Area:** agent feature, security
+- **Context:** the user asked for a box on each tab to say things like "add this goal", "the gaps are wrong" or "change my path", safe against prompt injection, with usage caps and a small blast radius even if the model is hijacked. Options: let the model call tools that change data; let it only propose typed actions.
+- **Choice:** the model returns actions from a fixed list per tab (skills and time; goals and targets; known or skipped gaps; re-plan, pause, resume). The server resolves names against the catalog and this profile only, caps a command at 500 characters and 6 actions, and allows 20 commands an hour per profile. Nothing changes until the learner ticks the actions and applies them; removals start unticked. Actions run through the same context functions and validations as the forms. Nothing can delete a profile, goal, path or session. Rules parse the same commands when the AI is off or fails.
+- **Why:** a hijacked answer can at most propose an allowed change to the learner's own data, which they see before it happens. Trade-off: requests outside the list get a "can't do that here" note instead of an action.
+- **Agent's role:** I asked for the box, injection safety, caps and a limited blast radius; the agent chose propose-then-confirm, the action list, the limits and the rules fallback.
+
 ## Anything else
 
 - **Looking back:** the decisions that paid off most were the ones made first: rules before AI (D7, D10) meant every AI feature had a tested floor before it had a prompt, and one runner (D16) meant one failure path to test instead of six. Machine checks (D3, D4) did more for idiomatic code than reading it myself in a new language.

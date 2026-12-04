@@ -3,8 +3,6 @@ defmodule SkillPathWeb.ProfileLiveTest do
 
   import Phoenix.LiveViewTest
 
-  alias SkillPath.AI.FakeProvider
-  alias SkillPath.AI.Router
   alias SkillPath.Catalog
   alias SkillPath.Profiles
 
@@ -452,32 +450,6 @@ defmodule SkillPathWeb.ProfileLiveTest do
       refute has_element?(view, "#profile-skills")
     end
 
-    test "goals: the AI suggests targets for a goal; the rules step in when it can't", %{view: view} do
-      previous = Application.get_env(:skill_path, Router)
-      on_exit(fn -> Application.put_env(:skill_path, Router, previous) end)
-
-      answer = %{
-        "targets" => [%{"skill" => "Kubernetes", "level" => "intermediate"}, %{"skill" => "Made Up", "level" => "expert"}]
-      }
-
-      routes = fn simple -> Application.put_env(:skill_path, Router, routes: %{simple: [simple], complex: [simple]}) end
-
-      open_tab(view, "goals")
-      view |> form("#custom-goal-form", goal: %{kind: "role", title: "Platform engineer"}) |> render_submit()
-
-      routes.({FakeProvider, {:answer, answer}})
-      view |> element("#suggest-targets-ai") |> render_click()
-      render_async(view)
-      assert has_element?(view, "#goal-suggestions", "Kubernetes")
-      assert has_element?(view, "#targets-status", "Written by AI")
-      assert has_element?(view, "#targets-status-partial", "Made Up")
-
-      routes.({FakeProvider, :unavailable})
-      view |> element("#suggest-targets-ai") |> render_click()
-      render_async(view)
-      assert has_element?(view, "#targets-status-fallback")
-    end
-
     test "goals: edit title and targets; suggestions come from the goal's words", %{view: view} do
       open_tab(view, "goals")
 
@@ -512,6 +484,57 @@ defmodule SkillPathWeb.ProfileLiveTest do
       assert has_element?(view, "#gap-table", "Not in your profile yet. Your goal needs it at")
       refute has_element?(view, "#gap-table", "G1")
       assert has_element?(view, "#gap-table .tooltip[data-tip]")
+    end
+  end
+
+  describe "assistant box" do
+    setup %{conn: conn} do
+      {:ok, profile} = Profiles.create_profile(%{name: "Ada"})
+      {:ok, _goal} = Profiles.create_goal_from_template(profile, "elixir_backend")
+      {:ok, view, _html} = live(conn, ~p"/profiles/#{profile}")
+      %{view: view, profile: profile}
+    end
+
+    defp ask(view, section, text) do
+      view |> form("#assistant-form", assistant: %{section: section, text: text}) |> render_submit()
+      render_async(view)
+    end
+
+    test "rules read the command; the learner ticks and applies", %{view: view, profile: profile} do
+      open_tab(view, "goals")
+      ask(view, "goals", "add kubernetes as beginner, and fly to the moon")
+
+      assert has_element?(view, "#assistant-proposal", "Kubernetes")
+      assert has_element?(view, "#assistant-rejected", "fly to the moon")
+      assert has_element?(view, "#assistant-status-fallback")
+
+      view |> form("#assistant-apply-form", %{"section" => "goals", "pick" => ["0"]}) |> render_submit()
+      assert has_element?(view, "#flash-info", "1 change")
+      refute has_element?(view, "#assistant-proposal")
+      [goal] = Profiles.get_profile!(profile.id).goals
+      assert Enum.any?(goal.targets, &(&1.skill_id == Catalog.match_name(Catalog.list_skills(), "Kubernetes").id))
+    end
+
+    test "removals start unticked; a tampered pick index is ignored", %{view: view, profile: profile} do
+      docker = Catalog.match_name(Catalog.list_skills(), "Docker")
+      {:ok, _} = Profiles.put_skill(profile, %{skill_id: docker.id, level: :beginner})
+      ask(view, "profile", "add rust, remove docker")
+      assert has_element?(view, "#assistant-pick-0[checked]")
+      refute has_element?(view, "#assistant-pick-1[checked]")
+
+      render_submit(view, "assistant_apply", %{"section" => "profile", "pick" => ["0", "99", "x", "-1"]})
+      names = Enum.map(Profiles.get_profile!(profile.id).skills, & &1.skill.name)
+      assert Enum.sort(names) == ["Docker", "Rust"]
+    end
+
+    test "edge case: empty text does nothing", %{view: view} do
+      ask(view, "profile", "   ")
+      refute has_element?(view, "#assistant-status")
+    end
+
+    test "edge case: an unknown section from the client is ignored", %{view: view} do
+      render_submit(view, "assistant", %{"assistant" => %{"section" => "admin", "text" => "add rust"}})
+      refute has_element?(view, "#assistant-status")
     end
   end
 

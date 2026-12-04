@@ -28,7 +28,7 @@ defmodule SkillPathWeb.Stories.SourcesStoryTest do
     %{profile: profile, skill: skill}
   end
 
-  defp read_sources(view, fields, files \\ []) do
+  defp read_sources(view, fields, files) do
     if files != [] do
       input =
         file_input(

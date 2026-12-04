@@ -6,13 +6,16 @@ defmodule SkillPathWeb.ProfileLive.Show do
   use SkillPathWeb, :live_view
 
   import SkillPathWeb.AIAsync
+  import SkillPathWeb.AssistantComponents
   import SkillPathWeb.GapComponents
   import SkillPathWeb.PathComponents
   import SkillPathWeb.ProfileComponents
 
+  alias SkillPath.AI.Jobs.Command
   alias SkillPath.AI.Jobs.GoalTargets
   alias SkillPath.AI.Jobs.PathAdvice
   alias SkillPath.AI.Jobs.StepCoach
+  alias SkillPath.Assistant
   alias SkillPath.Catalog
   alias SkillPath.Catalog.Tree
   alias SkillPath.Planning
@@ -68,6 +71,11 @@ defmodule SkillPathWeb.ProfileLive.Show do
   def handle_info({:ai_event, key, event}, socket), do: {:noreply, put_ai_event(socket, key, event)}
 
   @impl true
+  def handle_async({:ai, {:assistant, _section} = key}, result, socket) do
+    {_proposal, _source, socket} = finish_ai(socket, key, result)
+    {:noreply, socket}
+  end
+
   def handle_async({:ai, :advice}, result, socket) do
     {_advice, _source, socket} = finish_ai(socket, :advice, result)
     {:noreply, socket}
@@ -115,6 +123,8 @@ defmodule SkillPathWeb.ProfileLive.Show do
       _invalid -> {:noreply, socket}
     end
 
+    ## Step pane: select, edit, notes
+
     ## Goal editing
   end
 
@@ -147,8 +157,6 @@ defmodule SkillPathWeb.ProfileLive.Show do
     end
   end
 
-  ## Step pane: select, edit, notes
-
   def handle_event("cancel_edit_goal", _params, socket), do: {:noreply, close_goal_editor(socket)}
 
   def handle_event("validate_goal", %{"goal" => params}, socket) do
@@ -167,6 +175,8 @@ defmodule SkillPathWeb.ProfileLive.Show do
         {:error, changeset} ->
           {:noreply, assign(socket, :goal_edit_form, to_form(changeset, id: "goal-edit"))}
       end
+
+      ## Assistant box: propose, then apply what the learner picks
     end
 
     ## Progress
@@ -192,6 +202,58 @@ defmodule SkillPathWeb.ProfileLive.Show do
     case Catalog.match_name(socket.assigns.catalog, name) do
       nil -> {:noreply, put_flash(socket, :error, "No skill named \"#{String.slice(name, 0, 60)}\".")}
       skill -> put_goal_target(socket, Integer.to_string(skill.id), parse_level(level))
+    end
+  end
+
+  def handle_event("assistant", %{"assistant" => %{"section" => name, "text" => text}}, socket) do
+    with {:ok, section} <- Map.fetch(Assistant.sections(), name),
+         text when text != "" <- String.trim(text),
+         true <- Assistant.allow?(socket.assigns.profile.id) || :limited do
+      {:noreply, start_assistant(socket, section, text)}
+    else
+      :limited ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "That's #{Assistant.per_hour()} requests in an hour. Use the forms, or try again later."
+         )}
+
+      _empty_or_unknown ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("assistant_retry", %{"id" => name}, socket) do
+    with {:ok, section} <- Map.fetch(Assistant.sections(), name),
+         %{input: %{text: text}} <- socket.assigns.ai[{:assistant, section}],
+         true <- Assistant.allow?(socket.assigns.profile.id) do
+      {:noreply, start_assistant(socket, section, text)}
+    else
+      _invalid -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("assistant_apply", %{"section" => name} = params, socket) do
+    with {:ok, section} <- Map.fetch(Assistant.sections(), name),
+         %{state: :done, value: %{actions: actions}} <- socket.assigns.ai[{:assistant, section}] do
+      picked = picked_actions(actions, params["pick"])
+      result = Assistant.apply(socket.assigns.profile.id, picked)
+
+      {:noreply,
+       socket
+       |> clear_ai({:assistant, section})
+       |> load_profile(socket.assigns.profile.id)
+       |> assistant_flash(result)}
+    else
+      _invalid -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("assistant_discard", %{"id" => name}, socket) do
+    case Map.fetch(Assistant.sections(), name) do
+      {:ok, section} -> {:noreply, clear_ai(socket, {:assistant, section})}
+      :error -> {:noreply, socket}
     end
   end
 
@@ -999,6 +1061,37 @@ defmodule SkillPathWeb.ProfileLive.Show do
     end
   end
 
+  defp start_assistant(socket, section, text) do
+    profile = socket.assigns.profile
+    input = Command.input(section, text, Assistant.context(profile))
+    start_ai(socket, {:assistant, section}, Command, input, profile_id: profile.id)
+  end
+
+  # Only indexes come from the page; the actions themselves never leave the server.
+  defp picked_actions(actions, picks) when is_list(picks) do
+    picks
+    |> Enum.flat_map(fn pick ->
+      case Integer.parse(pick) do
+        {i, ""} when i >= 0 -> List.wrap(Enum.at(actions, i))
+        _invalid -> []
+      end
+    end)
+    |> Enum.uniq()
+  end
+
+  defp picked_actions(_actions, _picks), do: []
+
+  defp assistant_flash(socket, %{applied: [], failed: []}),
+    do: put_flash(socket, :info, "Nothing was picked, so nothing changed.")
+
+  defp assistant_flash(socket, %{applied: applied, failed: failed}) do
+    socket = if applied == [], do: socket, else: put_flash(socket, :info, "Applied #{count_text(length(applied))}.")
+    if failed == [], do: socket, else: put_flash(socket, :error, "Not applied: " <> Enum.join(failed, " "))
+  end
+
+  defp count_text(1), do: "1 change"
+  defp count_text(n), do: "#{n} changes"
+
   defp editing_goal(socket), do: find_goal(socket, socket.assigns.editing_goal_id)
 
   defp open_goal_editor(socket, goal) do
@@ -1213,6 +1306,8 @@ defmodule SkillPathWeb.ProfileLive.Show do
       </nav>
 
       <.getting_started profile={@profile} items={Checklist.items(@profile, @active_path)} />
+
+      <.assistant_box section={@tab} ai={@ai[{:assistant, Assistant.sections()[@tab]}]} />
 
       <.today_card
         :if={@active_path && @tab != "path"}
