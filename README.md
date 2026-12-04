@@ -15,7 +15,7 @@ mix setup
 mix phx.server
 ```
 
-`mix setup` creates the SQLite database and seeds the skill catalog from `skills.json`. Then open http://localhost:4000: create a profile, add skills, pick up to three goals and see the combined goal.
+`mix setup` creates the SQLite database, seeds the skill catalog from `skills.json` and adds a made-up "Sample learner" 12 days into a path, to try every feature at once. Then open http://localhost:4000: create a profile, add skills, pick up to three goals and see the combined goal.
 
 Checks: `mix precommit` (compile with warnings as errors, format, Credo strict, Sobelow, dependency audit, tests). `mix check` adds Dialyzer.
 
