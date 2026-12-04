@@ -116,7 +116,7 @@ defmodule SkillPathWeb.ProfileLiveTest do
 
       view |> form("#add-gap-form", name: "postgres", level: "advanced") |> render_submit()
       assert has_element?(view, "#gap-table", "PostgreSQL")
-      assert has_element?(view, "#gap-table", "added by you")
+      assert has_element?(view, "#gap-table", "Added by you")
     end
 
     test "gap analysis: an unknown skill name shows an error", %{view: view} do
@@ -448,11 +448,11 @@ defmodule SkillPathWeb.ProfileLiveTest do
       refute has_element?(view, "#goal-target-#{rust.id}")
     end
 
-    test "gaps explain each reason in words and goal badges carry the full title", %{view: view} do
+    test "gaps explain each reason in words and goal chips name the goal", %{view: view} do
       add_goal(view, "devops")
       open_tab(view, "gaps")
       assert has_element?(view, "#gap-table", "Not in your profile yet. Your goal needs it at")
-      assert has_element?(view, "#gap-goal-key", "G1")
+      refute has_element?(view, "#gap-table", "G1")
       assert has_element?(view, "#gap-table .tooltip[data-tip]")
     end
   end

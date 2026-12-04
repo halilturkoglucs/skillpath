@@ -11,8 +11,8 @@ defmodule SkillPathWeb.SharedComponents do
   alias Phoenix.LiveView.JS
 
   @doc """
-  A goal's short label (G1) with its full title on hover and for screen
-  readers.
+  A goal chip: the goal's name, shortened if long, with the full title on
+  hover and for screen readers. Chips keep a gap between them.
   """
   attr :info, :map, required: true, doc: ~s(%{label: "G1", title: "Elixir backend developer"}, or nil)
   attr :size, :string, default: "badge-xs"
@@ -20,29 +20,27 @@ defmodule SkillPathWeb.SharedComponents do
   def goal_badge(%{info: nil} = assigns), do: ~H""
 
   def goal_badge(assigns) do
+    assigns = assign(assigns, :short, short_title(assigns.info.title))
+
     ~H"""
-    <span class="tooltip tooltip-top" data-tip={@info.title}>
-      <span class={["badge badge-primary", @size]} title={@info.title} aria-hidden="true">{@info.label}</span>
-      <span class="sr-only">Goal {@info.label}: {@info.title}</span>
+    <span class="tooltip tooltip-top me-1 inline-flex last:me-0" data-tip={@info.title}>
+      <span
+        class={["badge whitespace-nowrap border-primary/60 bg-primary/15 text-base-content", @size]}
+        aria-hidden="true"
+      >
+        <.icon name="hero-flag-mini" class="size-3" />{@short}
+      </span>
+      <span class="sr-only">Goal: {@info.title}</span>
     </span>
     """
   end
 
-  @doc "A key that spells out each goal label, for example G1 = Elixir backend developer."
-  attr :goals, :map, required: true, doc: "goal id to %{label, title}"
-  attr :id, :string, required: true
+  @short_title 22
 
-  def goal_key(assigns) do
-    assigns = assign(assigns, :entries, assigns.goals |> Map.values() |> Enum.sort_by(& &1.label))
-
-    ~H"""
-    <dl :if={@entries != []} class="flex flex-wrap gap-x-4 gap-y-1 text-xs" id={@id}>
-      <div :for={entry <- @entries} class="flex items-center gap-1">
-        <dt class="badge badge-primary badge-xs">{entry.label}</dt>
-        <dd class="text-base-content/80">{entry.title}</dd>
-      </div>
-    </dl>
-    """
+  defp short_title(title) do
+    if String.length(title) <= @short_title,
+      do: title,
+      else: title |> String.slice(0, @short_title - 1) |> String.trim_trailing() |> Kernel.<>("…")
   end
 
   @doc "A checkbox that selects one row for a bulk action."

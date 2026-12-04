@@ -120,7 +120,7 @@ defmodule SkillPathWeb.ProfileLive.Index do
           <div class="card-body">
             <h2 class="card-title text-base">New profile</h2>
             <.form for={@form} id="profile-form" phx-change="validate" phx-submit="create">
-              <.input field={@form[:name]} label="Name" placeholder="Ada" />
+              <.input field={@form[:name]} label="Name" placeholder="e.g. Ada Lovelace" />
               <.stack_pills field={@form[:home_stacks]} />
               <.input field={@form[:years_experience]} type="number" label="Years of experience" />
               <.time_inputs form={@form} />
@@ -173,7 +173,7 @@ defmodule SkillPathWeb.ProfileLive.Index do
                 <div class="flex flex-wrap gap-1">
                   <span
                     :for={stack <- profile.home_stacks}
-                    class="badge badge-sm badge-primary badge-soft"
+                    class="badge badge-sm border-base-content/25 bg-base-100 text-base-content"
                   >
                     {stack}
                   </span>

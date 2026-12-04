@@ -1114,16 +1114,21 @@ defmodule SkillPathWeb.ProfileLive.Show do
         stats={@stats}
       />
 
-      <nav class="tabs tabs-box w-fit" id="profile-tabs" aria-label="Profile sections">
+      <nav
+        class="tabs tabs-box flex-nowrap overflow-x-auto sm:w-fit"
+        id="profile-tabs"
+        aria-label="Profile sections"
+      >
         <.link
           :for={{tab, label, count} <- tabs(assigns)}
           patch={~p"/profiles/#{@profile}?tab=#{tab}"}
           id={"tab-#{tab}"}
           aria-current={@tab == tab && "page"}
-          class={["tab gap-2", @tab == tab && "tab-active"]}
+          class={["tab gap-2 whitespace-nowrap", @tab == tab && "tab-active"]}
         >
           {label}
-          <span :if={count} class="badge badge-sm">{count}</span>
+          <span :if={count} class="badge badge-sm" aria-hidden="true">{elem(count, 0)}</span>
+          <span :if={count} class="sr-only">({elem(count, 0)} {elem(count, 1)})</span>
         </.link>
       </nav>
 
@@ -1264,9 +1269,9 @@ defmodule SkillPathWeb.ProfileLive.Show do
 
   defp tabs(assigns) do
     [
-      {"profile", "Profile", length(assigns.profile.skills)},
-      {"goals", "Goals", length(assigns.profile.goals)},
-      {"gaps", "Gaps", length(assigns.gaps.gaps)},
+      {"profile", "Profile", nil},
+      {"goals", "Goals", {Profiles.open_goal_count(assigns.profile), "open"}},
+      {"gaps", "Gaps", {length(assigns.gaps.gaps), "to learn"}},
       {"path", "Path", nil}
     ]
   end

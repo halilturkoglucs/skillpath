@@ -2,6 +2,7 @@ defmodule SkillPathWeb.ProfileComponents do
   @moduledoc "Sections of the profile page."
   use SkillPathWeb, :html
 
+  alias Phoenix.HTML.FormField
   alias SkillPath.Profiles
   alias SkillPath.Profiles.Goal
   alias SkillPath.Profiles.GoalTemplates
@@ -22,16 +23,18 @@ defmodule SkillPathWeb.ProfileComponents do
         <div class="flex items-start justify-between gap-4">
           <div>
             <h1 class="text-2xl font-semibold">{@profile.name}</h1>
-            <div class="mt-1 flex flex-wrap items-center gap-1 text-sm text-base-content/80">
+            <div class="mt-2 flex flex-wrap items-center gap-1">
               <span
                 :for={stack <- @profile.home_stacks}
-                class="badge badge-sm badge-primary badge-soft"
+                class="badge badge-sm border-base-content/25 bg-base-100 text-base-content"
               >{stack}</span>
-              <span :if={@profile.home_stacks == []}>No home stack set</span>
-              <span>· {@profile.years_experience} years · {time_text(@profile)}{deadline_text(
-                @profile.deadline
-              )}</span>
+              <span :if={@profile.home_stacks == []} class="text-sm text-base-content/80">No home stack set</span>
             </div>
+            <p class="mt-1 text-sm text-base-content/80">
+              {@profile.years_experience} years · {time_text(@profile)}{deadline_text(
+                @profile.deadline
+              )}
+            </p>
           </div>
           <button
             type="button"
@@ -150,7 +153,7 @@ defmodule SkillPathWeb.ProfileComponents do
   end
 
   @doc "Pills to pick one or more home stacks."
-  attr :field, Phoenix.HTML.FormField, required: true
+  attr :field, FormField, required: true
 
   def stack_pills(assigns) do
     ~H"""
@@ -236,6 +239,40 @@ defmodule SkillPathWeb.ProfileComponents do
   defp minutes_hint(minutes) when minutes <= 45, do: "A focused session most days. Steady progress."
   defp minutes_hint(minutes) when minutes <= 90, do: "Room for hands-on practice every day."
   defp minutes_hint(_minutes), do: "Deep-work sessions. Pace yourself."
+
+  attr :id, :string, required: true
+  attr :field, FormField, required: true
+  attr :question, :string, required: true
+  attr :left, :string, required: true
+  attr :right, :string, required: true
+
+  # A slider between two choices, each end labelled under the track so the
+  # labels never collide.
+  defp preference_slider(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-1">
+      <label for={@id} class="text-sm font-medium">{@question}</label>
+      <input
+        type="range"
+        min="0"
+        max="100"
+        id={@id}
+        name={@field.name}
+        value={@field.value}
+        class="range range-sm range-primary w-full"
+        aria-valuetext={"#{@field.value} out of 100, from #{@left} to #{@right}"}
+      />
+      <div class="flex justify-between gap-4 text-xs text-base-content/80" aria-hidden="true">
+        <span>{@left}</span>
+        <span class="text-right">{@right}</span>
+      </div>
+    </div>
+    """
+  end
+
+  defp source_label(:manual), do: "Added by you"
+  defp source_label(:path), do: "From your path"
+  defp source_label(source), do: source |> to_string() |> String.capitalize()
 
   @doc "A profile's learning time, for example \"20 min/day · 5 days/week\"."
   @spec time_text(map()) :: String.t()
@@ -377,7 +414,7 @@ defmodule SkillPathWeb.ProfileComponents do
                   </select>
                 </form>
               </td>
-              <td><span class="badge badge-sm badge-outline">{ps.source}</span></td>
+              <td class="text-sm text-base-content/80">{source_label(ps.source)}</td>
               <td class="text-right">
                 <button
                   type="button"
@@ -411,29 +448,21 @@ defmodule SkillPathWeb.ProfileComponents do
         </h2>
         <.form for={@form} id="preferences-form" phx-submit="save_preferences">
           <.inputs_for :let={pf} field={@form[:preferences]}>
-            <div class="grid gap-4 sm:grid-cols-2">
-              <label class="fieldset">
-                <span class="label">Fastest route ↔ deep foundations</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  name={pf[:depth].name}
-                  value={pf[:depth].value}
-                  class="range range-sm range-primary"
-                />
-              </label>
-              <label class="fieldset">
-                <span class="label">Theory first ↔ learn by building</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  name={pf[:hands_on].name}
-                  value={pf[:hands_on].value}
-                  class="range range-sm range-primary"
-                />
-              </label>
+            <div class="space-y-4">
+              <.preference_slider
+                id="pref-depth"
+                field={pf[:depth]}
+                question="How should the path go?"
+                left="Fastest route"
+                right="Deep foundations"
+              />
+              <.preference_slider
+                id="pref-hands-on"
+                field={pf[:hands_on]}
+                question="How do you like to learn?"
+                left="Theory first"
+                right="Learn by building"
+              />
             </div>
             <div class="fieldset">
               <span class="label">Weak spots to work on</span>
@@ -845,11 +874,16 @@ defmodule SkillPathWeb.ProfileComponents do
         <p :if={length(@plan_goal.goals) > 1} class="text-sm text-base-content/80">
           {length(@plan_goal.goals)} goals merged into {length(@plan_goal.targets)} target skills; {@shared} serve more than one goal.
         </p>
-        <ul class="space-y-1">
-          <li :for={t <- @plan_goal.targets} class="flex items-center justify-between text-sm">
-            <span>{@skill_names[t.skill_id]}
-            <span class="text-base-content/75">· {Level.label(t.level)}</span></span>
-            <span class="flex gap-1">
+        <ul class="divide-y divide-base-300">
+          <li
+            :for={t <- @plan_goal.targets}
+            class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5 text-sm"
+          >
+            <span class="whitespace-nowrap">
+              {@skill_names[t.skill_id]}
+              <span class="text-base-content/80">· {Level.label(t.level)}</span>
+            </span>
+            <span class="flex flex-wrap justify-end gap-1">
               <.goal_badge :for={goal_id <- t.serves} info={@labels[goal_id]} />
             </span>
           </li>

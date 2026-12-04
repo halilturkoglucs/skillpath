@@ -41,7 +41,6 @@ defmodule SkillPathWeb.GapComponents do
         </p>
 
         <.legend />
-        <.goal_key goals={@labels} id="gap-goal-key" />
 
         <.bulk_bar list="gaps" selected={@checked} noun="skills">
           <button
@@ -114,9 +113,9 @@ defmodule SkillPathWeb.GapComponents do
                     </button>
                     <span
                       :if={positions = @step_positions[gap.skill.id]}
-                      class="block text-xs text-base-content/75"
+                      class="block whitespace-nowrap text-xs text-base-content/80"
                     >
-                      Path step {Enum.join(positions, ", ")}
+                      {steps_text(positions)}
                     </span>
                   </td>
                   <td class="whitespace-nowrap">
@@ -138,9 +137,15 @@ defmodule SkillPathWeb.GapComponents do
                       </span>
                     </div>
                   </td>
-                  <td class="whitespace-nowrap">
-                    <.goal_badge :for={goal_id <- gap.serves} info={@labels[goal_id]} />
-                    <span :if={gap.serves == []} class="badge badge-xs badge-outline">added by you</span>
+                  <td>
+                    <div class="flex flex-col items-start gap-1">
+                      <.goal_badge
+                        :for={goal_id <- gap.serves}
+                        info={@labels[goal_id]}
+                        size="badge-sm"
+                      />
+                      <span :if={gap.serves == []} class="text-sm text-base-content/80">Added by you</span>
+                    </div>
                   </td>
                   <td class="text-right">
                     <button
@@ -202,11 +207,11 @@ defmodule SkillPathWeb.GapComponents do
           class="flex flex-wrap items-center gap-2 text-sm"
           id="excluded-list"
         >
-          <span class="text-base-content/75">Removed:</span>
+          <span class="text-base-content/80">Removed from gaps. Select one to add it back:</span>
           <button
             :for={skill <- @excluded}
             type="button"
-            class="btn btn-xs btn-ghost"
+            class="btn btn-xs btn-outline"
             phx-click="restore_gap"
             phx-value-id={skill.id}
             aria-label={"Restore #{skill.name}"}
@@ -308,7 +313,7 @@ defmodule SkillPathWeb.GapComponents do
       class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-base-content/80"
       id="gap-legend"
     >
-      <span>Level track: B beginner · I intermediate · A advanced · E expert.</span>
+      <span>Level bars, one block per level up to the target:</span>
       <span class="inline-flex items-center gap-1">
         <span class={["inline-block h-2.5 w-5 rounded-sm", segment_class(:have)]} aria-hidden="true"></span>
         you have it
@@ -317,10 +322,6 @@ defmodule SkillPathWeb.GapComponents do
         <span class={["inline-block h-2.5 w-5 rounded-sm", segment_class(:learn)]} aria-hidden="true"></span>
         to learn
       </span>
-      <span class="inline-flex items-center gap-1">
-        <span class={["inline-block h-2.5 w-5 rounded-sm", segment_class(:next)]} aria-hidden="true"></span>
-        next levels, not needed yet
-      </span>
     </div>
     """
   end
@@ -328,22 +329,22 @@ defmodule SkillPathWeb.GapComponents do
   attr :gap, Gap, required: true
 
   defp reason_badge(%{gap: %Gap{reason: :missing}} = assigns),
-    do: ~H|<span class="badge badge-xs badge-warning">new skill</span>|
+    do: ~H|<span class="badge badge-sm badge-warning">new skill</span>|
 
   defp reason_badge(%{gap: %Gap{reason: :below_level}} = assigns),
-    do: ~H|<span class="badge badge-xs badge-info">level up</span>|
+    do: ~H|<span class="badge badge-sm badge-info">level up</span>|
 
   defp reason_badge(%{gap: %Gap{reason: :prerequisite}} = assigns) do
     ~H"""
-    <span class="badge badge-xs badge-secondary">prerequisite</span>
+    <span class="badge badge-sm badge-secondary">prerequisite</span>
     """
   end
 
   attr :current, :integer, required: true
   attr :target, :integer, required: true
 
-  # A four-step track: solid for levels you have, striped for levels to learn,
-  # empty for the next levels the goal does not need yet. Patterns as well as colours, and the text says it too.
+  # One block per level up to the target: solid for levels you have, striped
+  # for levels to learn. Patterns as well as colours, and the text says it too.
   defp level_track(assigns) do
     assigns = assign(assigns, :steps, assigns.target - assigns.current)
 
@@ -355,26 +356,30 @@ defmodule SkillPathWeb.GapComponents do
           · {@steps} {if @steps == 1, do: "level", else: "levels"}
         </span>
       </span>
-      <span class="grid w-32 grid-cols-4 gap-0.5" aria-hidden="true">
-        <span :for={{letter, i} <- Enum.with_index(~w(B I A E), 1)} class="flex flex-col items-center">
-          <span class={["h-2 w-full rounded-sm", segment_class(segment(i, @current, @target))]}></span>
-          <span class="text-[10px] leading-3 text-base-content/75">{letter}</span>
-        </span>
+      <span class="flex gap-0.5" aria-hidden="true">
+        <span
+          :for={i <- 1..@target//1}
+          class={["h-2 w-7 rounded-sm", segment_class(segment(i, @current))]}
+        ></span>
       </span>
     </div>
     """
   end
 
-  defp segment(i, current, _target) when i <= current, do: :have
-  defp segment(i, _current, target) when i <= target, do: :learn
-  defp segment(_i, _current, _target), do: :next
+  defp steps_text([position]), do: "Step #{position}"
+
+  defp steps_text(positions),
+    do: "Steps #{Enum.min(positions)}–#{Enum.max(positions)}" <> if(contiguous?(positions), do: "", else: " (some)")
+
+  defp contiguous?(positions), do: Enum.max(positions) - Enum.min(positions) + 1 == length(Enum.uniq(positions))
+
+  defp segment(i, current) when i <= current, do: :have
+  defp segment(_i, _current), do: :learn
 
   defp segment_class(:have), do: "bg-success"
 
   defp segment_class(:learn),
     do: "border border-warning bg-[repeating-linear-gradient(135deg,var(--color-warning)_0_3px,transparent_3px_6px)]"
-
-  defp segment_class(:next), do: "border border-base-content/30"
 
   # "New" reads better than "None" for a skill you have not started.
   defp from_name(0), do: "New"
