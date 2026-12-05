@@ -40,6 +40,11 @@ defmodule SkillPath.DataCase do
   def setup_sandbox(tags) do
     pid = Sandbox.start_owner!(SkillPath.Repo, shared: not tags[:async])
     on_exit(fn -> Sandbox.stop_owner(pid) end)
+
+    # The sandbox opens a deferred SQLite transaction. One that reads first
+    # and writes later fails with "Database busy" when another test holds the
+    # write lock, so take the lock now; busy_timeout makes tests wait for it.
+    SkillPath.Repo.query!("DELETE FROM skills WHERE 0")
   end
 
   @doc """

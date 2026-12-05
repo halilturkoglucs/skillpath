@@ -20,6 +20,9 @@ if System.get_env("PHX_SERVER") do
   config :skill_path, SkillPathWeb.Endpoint, server: true
 end
 
+# The skill graph the catalog is seeded from; point SKILLS_JSON at another file of the same shape to try it.
+config :skill_path, SkillPath.Catalog.Graph, path: System.get_env("SKILLS_JSON") || Path.expand("../skills.json", __DIR__)
+
 # Tests keep the port from config/test.exs, so browser tests never collide with a running dev server.
 if config_env() != :test do
   config :skill_path, SkillPathWeb.Endpoint, http: [port: String.to_integer(System.get_env("PORT", "4000"))]

@@ -10,7 +10,12 @@ defmodule SkillPath.Catalog do
   alias SkillPath.Catalog.Graph
   alias SkillPath.Catalog.Skill
   alias SkillPath.Catalog.Tree
+  alias SkillPath.Planning.PathStep
+  alias SkillPath.Profiles.Goal
+  alias SkillPath.Profiles.Profile
   alias SkillPath.Repo
+
+  require Logger
 
   @doc "All skills, ordered by name."
   @spec list_skills() :: [Skill.t()]
@@ -104,17 +109,30 @@ defmodule SkillPath.Catalog do
   Idempotent: rerunning updates names, parents, aliases and flags in place
   and leaves user-added custom skills alone. Parents are written before
   children, so the foreign key holds at every step.
+
+  When the graph file changes, a graph skill the file no longer has is
+  removed if nothing uses it (no profile, goal, path step or gap override)
+  and kept otherwise. A file row whose id belongs to a user-added skill, or
+  whose name another kept skill already has, is skipped. Each such case is
+  logged as a warning; the seed never fails on file content.
+
+  Returns how many skills were written; 0 when the catalog was current.
   """
   @spec seed!() :: non_neg_integer()
   def seed! do
     now = DateTime.truncate(DateTime.utc_now(), :second)
-
-    rows =
-      Enum.map(Graph.entries(), &Map.merge(&1, %{inserted_at: now, updated_at: now}))
+    entries = Graph.entries()
 
     fn ->
+      remove_stale(entries)
+      existing = Repo.all(from s in Skill, select: {s.id, s.name, s.source})
+      stored = Skill |> Repo.all() |> Map.new(&{&1.id, stored_fields(&1)})
+      rows = entries |> writable(existing) |> Enum.reject(&(Map.get(stored, &1.id) == stored_fields(&1)))
+      free_names(Enum.filter(rows, &(Map.has_key?(stored, &1.id) and stored[&1.id].name != &1.name)))
+
       rows
-      |> parents_first()
+      |> Enum.map(&Map.merge(&1, %{inserted_at: now, updated_at: now}))
+      |> parents_first(MapSet.new(existing, &elem(&1, 0)))
       |> Enum.chunk_every(200)
       |> Enum.reduce(0, fn chunk, count ->
         {inserted, _} =
@@ -126,8 +144,75 @@ defmodule SkillPath.Catalog do
         count + inserted
       end)
     end
-    |> Repo.transaction()
+    # Immediate: the seed reads before it writes, and a deferred SQLite
+    # transaction cannot wait for the write lock once it has read.
+    |> Repo.transaction(mode: :immediate)
     |> then(fn {:ok, count} -> count end)
+  end
+
+  defp stored_fields(skill), do: Map.take(skill, [:name, :parent_id, :source, :aliases, :foundational])
+
+  defp remove_stale(entries) do
+    ids = Enum.map(entries, & &1.id)
+    stale = Repo.all(from s in Skill, where: s.source == :graph and s.id not in ^ids, select: {s.id, s.name})
+
+    if stale != [] do
+      used = used_skill_ids()
+      {keep, drop} = Enum.split_with(stale, fn {id, _name} -> MapSet.member?(used, id) end)
+      Repo.delete_all(from s in Skill, where: s.id in ^Enum.map(drop, &elem(&1, 0)))
+      Enum.each(drop, fn {_id, name} -> Logger.warning("skills.json: #{name} is no longer in the file; removed") end)
+
+      Enum.each(keep, fn {_id, name} ->
+        Logger.warning("skills.json: #{name} is no longer in the file but a profile uses it; kept")
+      end)
+    end
+  end
+
+  # Every skill id a profile, goal, path step or gap override refers to.
+  defp used_skill_ids do
+    [
+      Repo.all(from ps in "profile_skills", select: ps.skill_id),
+      from(g in Goal, select: g.targets) |> Repo.all() |> List.flatten() |> Enum.map(& &1.skill_id),
+      from(s in PathStep, select: s.skill_ids) |> Repo.all() |> List.flatten(),
+      from(p in Profile, select: p.excluded_skill_ids) |> Repo.all() |> List.flatten()
+    ]
+    |> List.flatten()
+    |> MapSet.new()
+  end
+
+  # Drops rows that would overwrite a user-added skill or take the name of a
+  # skill this seed does not rewrite.
+  defp writable(entries, existing) do
+    source_by_id = Map.new(existing, fn {id, _name, source} -> {id, source} end)
+
+    {entries, own} =
+      Enum.split_with(entries, &(&1.source == :custom or Map.get(source_by_id, &1.id) != :custom))
+
+    Enum.each(own, &Logger.warning("skills.json: #{&1.name} skipped; id #{&1.id} belongs to a skill added in the app"))
+
+    entry_ids = MapSet.new(entries, & &1.id)
+
+    taken =
+      for {id, name, _source} <- existing,
+          not MapSet.member?(entry_ids, id),
+          into: MapSet.new(),
+          do: String.downcase(name)
+
+    {entries, clashes} = Enum.split_with(entries, &(not MapSet.member?(taken, String.downcase(&1.name))))
+    Enum.each(clashes, &Logger.warning("skills.json: #{&1.name} skipped; another skill already has that name"))
+
+    # A skipped row's children become roots rather than being dropped.
+    known = MapSet.union(MapSet.new(entries, & &1.id), MapSet.new(existing, &elem(&1, 0)))
+    Enum.map(entries, &if(&1.parent_id && not MapSet.member?(known, &1.parent_id), do: %{&1 | parent_id: nil}, else: &1))
+  end
+
+  # Two skills may swap names between files; renaming the rows this seed
+  # rewrites to a unique placeholder first keeps the unique name index happy.
+  defp free_names([]), do: :ok
+
+  defp free_names(rows) do
+    ids = Enum.map(rows, & &1.id)
+    Repo.update_all(from(s in Skill, where: s.id in ^ids, update: [set: [name: fragment("'#' || ?", s.id)]]), [])
   end
 
   @doc false
@@ -136,10 +221,19 @@ defmodule SkillPath.Catalog do
   # each step costs only the number of children (appending to the back
   # would copy the whole queue each time, O(n²) on a long chain). Rows
   # whose parent is missing are never reached, so they are dropped.
-  @spec parents_first([map()]) :: [map()]
-  def parents_first(rows) do
+  # `stored` holds ids already in the database: a row whose parent is one of
+  # them is a root here, since its parent needs no writing first.
+  @spec parents_first([map()], MapSet.t()) :: [map()]
+  def parents_first(rows, stored \\ MapSet.new()) do
+    ids = MapSet.new(rows, & &1.id)
     by_parent = Enum.group_by(rows, & &1.parent_id)
-    collect(Map.get(by_parent, nil, []), by_parent, [])
+
+    roots =
+      Enum.filter(rows, fn %{parent_id: parent} ->
+        is_nil(parent) or (MapSet.member?(stored, parent) and not MapSet.member?(ids, parent))
+      end)
+
+    collect(roots, by_parent, [])
   end
 
   defp collect([], _by_parent, acc), do: Enum.reverse(acc)
