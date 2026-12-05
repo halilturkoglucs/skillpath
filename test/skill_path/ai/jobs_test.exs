@@ -122,4 +122,29 @@ defmodule SkillPath.AI.JobsTest do
     assert draft.years == 4
     assert Enum.any?(warnings, &(&1 =~ "goal came from word matching"))
   end
+
+  test "draft profile for skills only (Sources page): no warnings about goals or stacks it never uses",
+       %{skills: skills} do
+    answer = %{"skills" => [%{"skill" => "Python", "level" => "advanced"}], "home_stacks" => [], "goal" => nil}
+    input = %{skills: skills, about: "", cv: "Python, Django. I want to become an Elixir developer.", answers: []}
+
+    assert {:ok, %{skills: [_]}, []} = DraftProfile.cast(answer, Map.put(input, :skills_only, true))
+  end
+
+  test "step coach fallback: a new skill reads as starting out, not as level None" do
+    input = %{
+      title: "Elixir: the basics",
+      skill_names: ["Elixir"],
+      from_level: 0,
+      to_level: 1,
+      minutes: 270,
+      minutes_per_day: 45,
+      home_stacks: ["Python"],
+      notes: []
+    }
+
+    assert %{summary: summary} = StepCoach.fallback(input)
+    refute summary =~ "None"
+    assert summary =~ "Beginner"
+  end
 end

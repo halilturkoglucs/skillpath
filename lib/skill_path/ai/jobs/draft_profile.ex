@@ -135,7 +135,15 @@ defmodule SkillPath.AI.Jobs.DraftProfile do
   end
 
   # Partial answers: whatever the model left out comes from the rules, and
-  # the learner is told which parts.
+  # the learner is told which parts. The Sources page (`skills_only: true`)
+  # keeps only the skills, so only missing skills are filled and reported.
+  defp fill_gaps(draft, %{skills_only: true} = input) do
+    {draft, warnings} =
+      fill({draft, []}, :skills, [], fallback(input), "Skills came from word matching; the AI found none.")
+
+    {:ok, draft, warnings}
+  end
+
   defp fill_gaps(draft, input) do
     rules = fallback(input)
 

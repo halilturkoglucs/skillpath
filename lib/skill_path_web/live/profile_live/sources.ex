@@ -107,7 +107,7 @@ defmodule SkillPathWeb.ProfileLive.Sources do
   defp find_skills(socket, ""), do: socket |> assign(:found, %{skills: [], unmatched: []}) |> show_review()
 
   defp find_skills(socket, text) do
-    input = %{about: "", cv: text, answers: [], skills: socket.assigns.catalog}
+    input = %{about: "", cv: text, answers: [], skills: socket.assigns.catalog, skills_only: true}
 
     socket
     |> assign(:found, nil)

@@ -106,7 +106,7 @@ defmodule SkillPath.AI.Jobs.StepCoach do
     session = input.minutes_per_day
 
     %{
-      summary: "Take #{skills} from #{level(input.from_level)} to #{level(input.to_level)}.",
+      summary: summary(skills, input.from_level, input.to_level),
       tasks: tasks(input.to_level, skills, session),
       check: check(input.to_level, skills),
       tip: tip(input.home_stacks, skills)
@@ -142,6 +142,9 @@ defmodule SkillPath.AI.Jobs.StepCoach do
 
   defp check(1, skills), do: "Can you explain what #{skills} is for and set up a small project from scratch?"
   defp check(_level, skills), do: "Could you build and debug a real feature with #{skills} without a tutorial?"
+
+  defp summary(skills, from, to) when from <= 0, do: "Start #{skills} from scratch and reach #{level(to)}."
+  defp summary(skills, from, to), do: "Take #{skills} from #{level(from)} to #{level(to)}."
 
   defp level(value), do: value |> Level.from_value() |> Level.label()
 
