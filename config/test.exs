@@ -2,6 +2,7 @@ import Config
 
 alias Ecto.Adapters.SQL.Sandbox
 alias SkillPath.AI.FakeProvider
+alias SkillPath.AI.Providers.AnthropicAPI
 alias SkillPath.AI.Providers.Ollama
 alias SkillPath.Imports.GitHub
 
@@ -30,6 +31,7 @@ config :phoenix_test,
     trace: System.get_env("PW_TRACE", "false") in ~w(t true)
   ]
 
+config :skill_path, AnthropicAPI, plug: {Req.Test, AnthropicAPI}
 config :skill_path, GitHub, plug: {Req.Test, GitHub}
 config :skill_path, Ollama, plug: {Req.Test, Ollama}
 

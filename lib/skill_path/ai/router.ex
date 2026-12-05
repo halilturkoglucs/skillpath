@@ -5,10 +5,13 @@ defmodule SkillPath.AI.Router do
   model (works offline), then Sonnet. Complex jobs start on Sonnet, then
   Opus, then the local model. Haiku comes first because the local model
   took about 39 s for a step plan where Haiku took about 3 s.
+  The Anthropic API comes right after the CLI for each model; it is only
+  used when `ANTHROPIC_API_KEY` is set and is skipped at once otherwise.
   The rule-based answer comes after the whole chain.
 
   The routes can be replaced in config (tests use a fake provider).
   """
+  alias SkillPath.AI.Providers.AnthropicAPI
   alias SkillPath.AI.Providers.ClaudeCLI
   alias SkillPath.AI.Providers.Ollama
 
@@ -23,8 +26,25 @@ defmodule SkillPath.AI.Router do
     end
   end
 
-  defp default(:simple), do: [{ClaudeCLI, "haiku"}, {Ollama, ollama_model()}, {ClaudeCLI, "sonnet"}]
-  defp default(:complex), do: [{ClaudeCLI, "sonnet"}, {ClaudeCLI, "opus"}, {Ollama, ollama_model()}]
+  defp default(:simple) do
+    [
+      {ClaudeCLI, "haiku"},
+      {AnthropicAPI, "claude-haiku-5-5"},
+      {Ollama, ollama_model()},
+      {ClaudeCLI, "sonnet"},
+      {AnthropicAPI, "claude-sonnet-5-5"}
+    ]
+  end
+
+  defp default(:complex) do
+    [
+      {ClaudeCLI, "sonnet"},
+      {AnthropicAPI, "claude-sonnet-5-5"},
+      {ClaudeCLI, "opus"},
+      {AnthropicAPI, "claude-opus-5-5"},
+      {Ollama, ollama_model()}
+    ]
+  end
 
   defp ollama_model, do: Application.get_env(:skill_path, __MODULE__, [])[:ollama_model] || "gpt-oss:20b"
 end

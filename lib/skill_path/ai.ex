@@ -8,6 +8,7 @@ defmodule SkillPath.AI do
   import Ecto.Query
 
   alias SkillPath.AI.Cache
+  alias SkillPath.AI.Providers.AnthropicAPI
   alias SkillPath.AI.Providers.ClaudeCLI
   alias SkillPath.AI.Providers.Ollama
   alias SkillPath.AI.Router
@@ -51,6 +52,7 @@ defmodule SkillPath.AI do
 
     [
       %{id: "claude", label: "Claude (local CLI)", status: ClaudeCLI.status()},
+      %{id: "anthropic-api", label: "Claude (Anthropic API)", status: AnthropicAPI.status()},
       %{id: "ollama", label: "Ollama (local)", status: Ollama.status(ollama_model)}
     ]
   end
