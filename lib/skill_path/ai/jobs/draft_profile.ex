@@ -257,17 +257,15 @@ defmodule SkillPath.AI.Jobs.DraftProfile do
   def fallback(input) do
     text = Enum.join([input.about, input.cv, answers_text(input.answers)], "\n")
     lower = String.downcase(text)
+    goal = template_for(lower)
 
     %{
       skills: known_skills(input.about <> "\n" <> (input.cv || ""), input.skills),
       unmatched: [],
-      home_stacks: stacks_in(text),
+      home_stacks: home_stacks(text, goal),
       years: years_in(lower),
       minutes_per_day: minutes_in(lower),
-      goal:
-        lower
-        |> template_for()
-        |> with_targets(wanted(input, known_skills(input.about <> "\n" <> (input.cv || ""), input.skills))),
+      goal: with_targets(goal, wanted(input, known_skills(input.about <> "\n" <> (input.cv || ""), input.skills))),
       depth: lean(lower, ~w(fast quick quickly asap soon job), ~w(deep foundations understand internals thorough)),
       hands_on:
         lean(lower, ~w(theory read reading books course courses), ~w(build building project projects hands practice)),
@@ -280,6 +278,13 @@ defmodule SkillPath.AI.Jobs.DraftProfile do
     text
     |> TargetSuggester.suggest(catalog)
     |> Enum.map(&Map.put(&1, :evidence, "Named in what you wrote"))
+  end
+
+  # A stack the learner wants to learn ("become an Elixir developer") is not
+  # a home stack, so stacks the goal's title names are left out.
+  defp home_stacks(text, goal) do
+    wanted = if goal, do: goal.title, else: ""
+    Enum.reject(stacks_in(text), &TargetSuggester.mentions?(wanted, &1 |> String.split([" (", " /"]) |> hd()))
   end
 
   # "TypeScript (Node.js)" is mentioned when "TypeScript" is, as a whole word.

@@ -160,6 +160,19 @@ defmodule SkillPath.AI.JobsTest do
     assert Enum.find(skills, &(&1.name == "Ecto")).id in ids
   end
 
+  test "draft profile rules: the stack the learner wants is not a home stack", %{skills: skills} do
+    input = %{
+      skills: skills,
+      about: "Python developer. I want to become an Elixir backend developer.",
+      cv: "",
+      answers: []
+    }
+
+    stacks = DraftProfile.fallback(input).home_stacks
+    assert Enum.any?(stacks, &(&1 =~ "Python"))
+    refute Enum.any?(stacks, &(&1 =~ "Elixir"))
+  end
+
   test "draft profile for skills only (Sources page): no warnings about goals or stacks it never uses",
        %{skills: skills} do
     answer = %{"skills" => [%{"skill" => "Python", "level" => "advanced"}], "home_stacks" => [], "goal" => nil}

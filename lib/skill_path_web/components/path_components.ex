@@ -13,6 +13,7 @@ defmodule SkillPathWeb.PathComponents do
   import SkillPathWeb.TodayComponents, only: [today_card: 1]
 
   alias SkillPathWeb.LocalTime
+  alias SkillPathWeb.PlanComponents
 
   attr :path, :map, required: true
   attr :progress, :map, required: true, doc: "from `Planning.progress/3`"
@@ -84,8 +85,8 @@ defmodule SkillPathWeb.PathComponents do
           <.stat id="stat-studied" label="Studied" value={duration_text(@progress.studied_minutes)} />
           <.stat
             id="stat-left"
-            label="Left to learn"
-            value={duration_text(@progress.remaining_minutes)}
+            label="Study time left"
+            value={PlanComponents.study_hours(@progress.remaining_minutes)}
           />
           <.stat
             id="stat-sessions"
