@@ -19,6 +19,18 @@ mix phx.server
 
 AI is optional. Every feature works without it, on rules. To use an LLM, have any of these: a signed-in [Claude Code](https://claude.com/claude-code) CLI (`claude`), an Anthropic API key exported as `ANTHROPIC_API_KEY` before `mix phx.server` (read from the environment only, never stored), or a local [Ollama](https://ollama.com) with `gpt-oss:20b` pulled. The AI page (`/ai`) shows which ones are ready.
 
+Skill taxonomy: `skills.json` is used unchanged, with its ids and structure, so the service works with the original data. The kit has no Elixir or Rust entries, so seven skills are added beside it, in code (`SkillPath.Catalog.Graph`), with ids from 100001 up: Elixir, with children Phoenix, OTP, Ecto, Phoenix LiveView and ExUnit, and Rust. Learners can also add their own skills from the app. More skills, parents or children, can go into `skills.json` itself (or a file named by `SKILLS_JSON`) and are picked up by the next `mix setup` or `mix run priv/repo/seeds.exs`.
+
+Environment variables, all optional for local use:
+
+| Variable | What it does |
+|---|---|
+| `ANTHROPIC_API_KEY` | Turns on the Anthropic API provider. Without it that provider is skipped with "no ANTHROPIC_API_KEY is set" on the AI page and in the run log, and the next provider or the rule-based version answers. Nothing crashes. |
+| `SKILLS_JSON` | Path to a skills file of the same shape as `skills.json`. |
+| `PORT` | HTTP port, default 4000. |
+
+What the LLM calls are for: drafting a profile from plain words or a CV, asking follow-up questions, suggesting goal targets, writing study plans for a step, advising on progress ("How am I doing?") and turning plain-words requests into changes the learner reviews. Each one has a rule-based version used when no LLM answers.
+
 There are no accounts or logins: it is a single-user app that runs on your machine, with profiles to switch between (D10). Do not expose it on a network as is.
 
 Checks: `mix precommit` (compile with warnings as errors, format, Credo strict, Sobelow, dependency audit, tests). `mix check` adds Dialyzer.
