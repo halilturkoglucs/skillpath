@@ -180,9 +180,16 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 - **Why:** one bad row should cost a warning, not the service. Trade-off: the file is no longer checked at compile time.
 - **Agent's role:** I asked to guess hidden edge cases; the agent listed these, wrote a failing test for each and chose skip-and-warn over failing the seed.
 
+### D25. Guard progress against left-on timers, second tabs and midnight
+- **When:** day 2 · **Area:** progress check (capability 4), robustness
+- **Context:** a timer left running overnight silently logged the 4 h cap; two tabs could log one session twice and showed stale data; "today" followed UTC, a day off around midnight; the assistant's hourly cap lived in memory only.
+- **Choice:** a session past 4 h asks how long the learner studied (slider, cancel keeps it running). Stopping is a conditional update on a still-open session, so a second stop logs nothing. Each change on a profile is broadcast over Phoenix PubSub and other open tabs reload. "Today" comes from the browser's UTC offset for every date the path uses. The assistant cap also counts the run log in the database, per profile (20 an hour) and for all profiles (120), so a restart does not reset it.
+- **Why:** each was a way a correct-looking page could show wrong progress. Trade-off: the offset is today's (see D22).
+- **Agent's role:** I asked to find hidden edge cases; the agent listed these and wrote a failing test for each, including a mutation check that the two-tab test fails without the broadcast.
+
 ## Anything else
 
 - **Looking back:** the decisions that paid off most were the ones made first: rules before AI (D7, D10) meant every AI feature had a tested floor before it had a prompt, and one runner (D16) meant one failure path to test instead of six. Machine checks (D3, D4) did more for idiomatic code than reading it myself in a new language.
 - **What I would change:** start the test layers (D17) on day 1 instead of after the features; a few LiveView tests were written after the code. Measure provider latency before routing (D8 was changed in D16 after measuring).
 - **How the agent was used:** I set goals, constraints and the UX, and checked each result in the browser; the agent proposed designs, wrote the code test-first where asked, and ran precommit, Dialyzer and the browser checks before each commit. Where I overruled it is noted per decision (D5, D6, D8).
-- **Known limits and next steps:** see "Next" in `README.md` (semantic caching, GitHub manifests, dates in the learner's time zone).
+- **Known limits and next steps:** see "Next" in `README.md` (semantic caching, GitHub manifests).

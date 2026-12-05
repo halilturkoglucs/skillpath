@@ -1,6 +1,7 @@
 defmodule SkillPath.PlanningTest do
   use SkillPath.DataCase, async: true
 
+  alias Ecto.Adapters.SQL.Sandbox
   alias SkillPath.Catalog
   alias SkillPath.Planning
   alias SkillPath.Planning.PathDiff
@@ -202,6 +203,50 @@ defmodule SkillPath.PlanningTest do
       path = Planning.active_path(profile)
       assert Enum.find(path.steps, &(&1.id == first.id)).logged_minutes == 261
       assert Planning.progress(path, profile).done_minutes > 0
+    end
+
+    test "sessions: a timer left running asks; the learner's minutes count, within limits", %{profile: profile} do
+      tree = Catalog.tree()
+      %{plans: [fastest | _]} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree)
+      {:ok, path} = Planning.start_path(profile, fastest)
+      [first | _] = path.steps
+      t0 = ~U[2026-12-07 08:00:00Z]
+
+      {:ok, session} = Planning.start_session(path, first.id, t0)
+      refute Planning.overran?(session, DateTime.shift(t0, hour: 4))
+      assert Planning.overran?(session, DateTime.shift(t0, hour: 4, minute: 1))
+
+      later = DateTime.shift(t0, hour: 30)
+      assert {:error, :invalid_minutes} = Planning.stop_session(path, later, 0)
+      assert {:error, :invalid_minutes} = Planning.stop_session(path, later, 241)
+      assert {:ok, %{minutes: 45}} = Planning.stop_session(path, later, 45)
+      assert Enum.find(Planning.active_path(profile).steps, &(&1.id == first.id)).logged_minutes == 45
+    end
+
+    test "sessions: two tabs stopping the same session log its time once", %{profile: profile} do
+      tree = Catalog.tree()
+      %{plans: [fastest | _]} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree)
+      {:ok, path} = Planning.start_path(profile, fastest)
+      [first | _] = path.steps
+      t0 = ~U[2026-12-07 08:00:00Z]
+      {:ok, _} = Planning.start_session(path, first.id, t0)
+
+      # Both tabs loaded the running session before either stopped it.
+      parent = self()
+
+      for_result =
+        for _tab <- 1..2 do
+          Task.async(fn ->
+            Sandbox.allow(SkillPath.Repo, parent, self())
+            Planning.stop_session(path, DateTime.shift(t0, minute: 30))
+          end)
+        end
+
+      results = Task.await_many(for_result)
+
+      assert Enum.count(results, &match?({:ok, %{minutes: 30}}, &1)) == 1
+      assert Enum.count(results, &(&1 == {:error, :not_running})) == 1
+      assert Enum.find(Planning.active_path(profile).steps, &(&1.id == first.id)).logged_minutes == 30
     end
 
     test "log time: within limits, only on steps left to do", %{profile: profile} do

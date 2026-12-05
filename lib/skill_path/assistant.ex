@@ -11,8 +11,12 @@ defmodule SkillPath.Assistant do
   a hijacked answer can at most propose an allowed change to the
   learner's own data, which they see before it happens.
   """
+  import Ecto.Query
+
   alias SkillPath.AI.Cast
+  alias SkillPath.AI.Jobs
   alias SkillPath.AI.RateLimit
+  alias SkillPath.AI.Run
   alias SkillPath.Assistant.Action
   alias SkillPath.Catalog
   alias SkillPath.Planning
@@ -20,10 +24,12 @@ defmodule SkillPath.Assistant do
   alias SkillPath.Profiles
   alias SkillPath.Profiles.GoalTemplates
   alias SkillPath.Profiles.Level
+  alias SkillPath.Repo
 
   @max_actions 6
   @max_text 500
   @per_hour 20
+  @all_per_hour 120
 
   @allowed %{
     profile: [:add_skill, :remove_skill, :set_time],
@@ -57,16 +63,36 @@ defmodule SkillPath.Assistant do
 
   @doc """
   Counts one command for the profile; false once it has sent #{@per_hour}
-  in the current hour. The limiter is `SkillPath.AI.RateLimit` unless
-  `config :skill_path, :assistant_limiter` names another (nil turns the
-  cap off, as in most tests).
+  in the last hour, or all profiles together have sent #{@all_per_hour}.
+
+  Two checks: the in-memory limiter `SkillPath.AI.RateLimit` (unless
+  `config :skill_path, :assistant_limiter` names another; nil turns both
+  checks off, as in most tests), and the run log in the database, so a
+  restart does not reset the caps.
   """
   @spec allow?(pos_integer()) :: boolean()
   def allow?(profile_id) do
     case Application.get_env(:skill_path, :assistant_limiter, RateLimit) do
-      nil -> true
-      limiter -> match?({:ok, _left}, RateLimit.hit(limiter, {:assistant, profile_id}, @per_hour, to_timeout(hour: 1)))
+      nil ->
+        true
+
+      limiter ->
+        under_logged_caps?(profile_id) and
+          match?({:ok, _left}, RateLimit.hit(limiter, {:assistant, profile_id}, @per_hour, to_timeout(hour: 1)))
     end
+  end
+
+  defp under_logged_caps?(profile_id) do
+    since = DateTime.shift(DateTime.utc_now(), hour: -1)
+
+    {all, mine} =
+      Repo.one(
+        from r in Run,
+          where: r.job == ^Jobs.Command.name() and r.inserted_at > ^since,
+          select: {count(r.id), filter(count(r.id), r.profile_id == ^profile_id)}
+      )
+
+    all < @all_per_hour and mine < @per_hour
   end
 
   @doc "How many commands a profile may send an hour."

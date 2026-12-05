@@ -135,6 +135,8 @@ defmodule SkillPathWeb.ProfileLive.Welcome do
 
     case Profiles.apply_onboarding(socket.assigns.profile, choices) do
       {:ok, profile} ->
+        Profiles.broadcast_change(profile.id)
+
         {:noreply,
          socket
          |> put_flash(:info, "You're set up. Here is what you need to learn for your goal.")

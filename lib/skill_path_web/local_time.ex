@@ -28,6 +28,16 @@ defmodule SkillPathWeb.LocalTime do
   end
 
   @doc """
+  Today's date on the learner's clock, which differs from UTC's for a few
+  hours around midnight.
+
+      iex> SkillPathWeb.LocalTime.today(9 * 60, ~U[2026-12-05 20:00:00Z])
+      ~D[2026-12-06]
+  """
+  @spec today(integer(), DateTime.t()) :: Date.t()
+  def today(offset, now \\ DateTime.utc_now()), do: now |> DateTime.shift(minute: offset) |> DateTime.to_date()
+
+  @doc """
   Formats a UTC datetime in the learner's clock time.
 
       iex> SkillPathWeb.LocalTime.format(~U[2026-12-05 08:49:00Z], 60, "%H:%M")

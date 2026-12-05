@@ -70,6 +70,37 @@ defmodule SkillPathWeb.PathPageTest do
     for job <- jobs, do: refute(AILive.job_label(job.name()) == job.name(), "#{job.name()} has no plain name")
   end
 
+  test "a timer left running asks how long the learner studied", %{conn: conn, profile: profile, path: path} do
+    step = hd(path.steps)
+    {:ok, _} = Planning.start_session(path, step.id, DateTime.shift(DateTime.utc_now(), hour: -5))
+    {:ok, view, _html} = live(conn, ~p"/profiles/#{profile}?tab=path")
+
+    view |> element("#stop-session") |> render_click()
+    assert has_element?(view, "#confirm-modal", "Still studying?")
+
+    render_submit(view, "confirm", %{"minutes" => "50"})
+    assert render(view) =~ "Logged 50 min."
+    assert view |> element("#stat-studied dd") |> render() =~ "50 min"
+  end
+
+  test "a change in one tab shows in another tab of the same profile", %{
+    conn: conn,
+    view: view,
+    profile: profile,
+    path: path
+  } do
+    {:ok, other, _html} = live(conn, ~p"/profiles/#{profile}?tab=path")
+    log(view, path, 60)
+    assert other |> element("#stat-studied dd") |> render() =~ "1 h"
+  end
+
+  test "today follows the learner's clock", %{conn: conn, profile: profile} do
+    conn = put_connect_params(conn, %{"utc_offset" => 14 * 60})
+    {:ok, view, _html} = live(conn, ~p"/profiles/#{profile}?tab=path")
+    today = SkillPathWeb.LocalTime.today(14 * 60)
+    assert has_element?(view, ~s(#path-started-on[max="#{Date.to_iso8601(today)}"]))
+  end
+
   # The log form's minutes come from a slider hook, so the event is sent as the hook would.
   defp log(view, path, minutes) do
     step = hd(path.steps)

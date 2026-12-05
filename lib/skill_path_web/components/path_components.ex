@@ -95,8 +95,10 @@ defmodule SkillPathWeb.PathComponents do
             </div>
             <p class="mt-1 text-xs text-base-content/80">{blurb(plan.strategy)}</p>
             <dl class="mt-3 grid grid-cols-2 gap-1 text-sm">
-              <dt class="text-base-content/75">Total</dt>
-              <dd>{duration_text(plan.total_minutes)}</dd>
+              <dt class="text-base-content/75">Study time</dt>
+              <dd title="Hours of study in total, spread over the sessions below; not calendar time">
+                {study_hours(plan.total_minutes)}
+              </dd>
               <dt class="text-base-content/75">Steps</dt>
               <dd>{length(plan.steps)}</dd>
               <dt class="text-base-content/75">Sessions</dt>
@@ -333,7 +335,7 @@ defmodule SkillPathWeb.PathComponents do
                 name="started_on"
                 id="path-started-on"
                 value={Date.to_iso8601(@path.started_on)}
-                max={Date.to_iso8601(Date.utc_today())}
+                max={Date.to_iso8601(LocalTime.today(@utc_offset))}
                 class="input input-sm w-40"
               />
               <button class="btn btn-sm">Save</button>
@@ -1416,4 +1418,16 @@ defmodule SkillPathWeb.PathComponents do
       n -> "#{n} sessions of #{duration_text(per_day)}"
     end
   end
+
+  @doc """
+  Total study time in hours, so it never reads like calendar days.
+
+      iex> SkillPathWeb.PathComponents.study_hours(5_290)
+      "88 h"
+      iex> SkillPathWeb.PathComponents.study_hours(45)
+      "45 min"
+  """
+  @spec study_hours(non_neg_integer()) :: String.t()
+  def study_hours(minutes) when minutes < 60, do: "#{minutes} min"
+  def study_hours(minutes), do: "#{round(minutes / 60)} h"
 end

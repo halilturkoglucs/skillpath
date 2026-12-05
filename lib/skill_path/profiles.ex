@@ -57,6 +57,20 @@ defmodule SkillPath.Profiles do
     count
   end
 
+  @doc """
+  Subscribes the caller to changes of one profile, so a page open in
+  another tab can reload when this one changes something.
+  """
+  @spec subscribe(pos_integer()) :: :ok | {:error, term()}
+  def subscribe(profile_id), do: Phoenix.PubSub.subscribe(SkillPath.PubSub, topic(profile_id))
+
+  @doc "Tells every other subscriber that the profile, its goals or its path changed."
+  @spec broadcast_change(pos_integer()) :: :ok | {:error, term()}
+  def broadcast_change(profile_id),
+    do: Phoenix.PubSub.broadcast_from(SkillPath.PubSub, self(), topic(profile_id), {:profile_changed, profile_id})
+
+  defp topic(profile_id), do: "profile:#{profile_id}"
+
   @doc "A changeset for profile forms."
   @spec change_profile(Profile.t(), map()) :: Ecto.Changeset.t()
   def change_profile(%Profile{} = profile, attrs \\ %{}), do: Profile.changeset(profile, attrs)

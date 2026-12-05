@@ -315,28 +315,57 @@ defmodule SkillPath.Planning do
   end
 
   @doc """
-  Stops the running session and adds its minutes (at least 1, at most
-  #{@max_session_minutes}) to the step's logged time.
+  Whether a session has run past the longest one sitting can log
+  (#{@max_session_minutes} minutes): most likely a timer left running, so
+  the learner is asked how long they really studied.
   """
-  @spec stop_session(LearningPath.t(), DateTime.t()) :: {:ok, StudySession.t()} | {:error, :not_running}
-  def stop_session(path, now \\ DateTime.utc_now()) do
-    case running_session(path) do
-      nil ->
-        {:error, :not_running}
+  @spec overran?(StudySession.t(), DateTime.t()) :: boolean()
+  def overran?(%StudySession{started_at: started_at}, now \\ DateTime.utc_now()),
+    do: DateTime.diff(now, started_at, :minute) > @max_session_minutes
 
-      session ->
-        minutes = now |> DateTime.diff(session.started_at, :second) |> Kernel./(60) |> ceil() |> max(1)
-        minutes = min(minutes, @max_session_minutes)
+  @doc """
+  Stops the running session and adds its minutes to the step's logged time.
 
-        Repo.transaction(fn ->
-          add_logged(session.path_step_id, minutes)
+  Without `minutes`, the time since the start counts (at least 1, at most
+  #{@max_session_minutes}); with them, the learner's own figure counts, from
+  1 to #{@max_session_minutes}. The stop is a conditional update, so two
+  tabs stopping the same session log its time once; the second gets
+  `{:error, :not_running}`.
+  """
+  @spec stop_session(LearningPath.t(), DateTime.t(), pos_integer() | nil) ::
+          {:ok, StudySession.t()} | {:error, :not_running | :invalid_minutes}
+  def stop_session(path, now \\ DateTime.utc_now(), minutes \\ nil) do
+    now = DateTime.truncate(now, :second)
 
-          session
-          |> Ecto.Changeset.change(ended_at: DateTime.truncate(now, :second), minutes: minutes)
-          |> Repo.update!()
-        end)
+    with %StudySession{} = session <- running_session(path) || {:error, :not_running},
+         {:ok, minutes} <- session_minutes(session, now, minutes) do
+      Repo.transaction(fn -> close_session(session, now, minutes) end)
     end
   end
+
+  # Only a session still open is closed, so a second stop changes nothing.
+  defp close_session(session, now, minutes) do
+    query = from s in StudySession, where: s.id == ^session.id and is_nil(s.ended_at), select: s
+
+    case Repo.update_all(query, set: [ended_at: now, minutes: minutes, updated_at: now]) do
+      {1, [stopped]} ->
+        add_logged(session.path_step_id, minutes)
+        stopped
+
+      {0, _none} ->
+        Repo.rollback(:not_running)
+    end
+  end
+
+  defp session_minutes(session, now, nil) do
+    minutes = now |> DateTime.diff(session.started_at, :second) |> Kernel./(60) |> ceil()
+    {:ok, minutes |> max(1) |> min(@max_session_minutes)}
+  end
+
+  defp session_minutes(_session, _now, minutes) when is_integer(minutes) and minutes in 1..@max_session_minutes,
+    do: {:ok, minutes}
+
+  defp session_minutes(_session, _now, _minutes), do: {:error, :invalid_minutes}
 
   @doc "Throws away the running session without logging time."
   @spec cancel_session(LearningPath.t()) :: :ok

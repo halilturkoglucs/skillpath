@@ -72,6 +72,7 @@ defmodule SkillPathWeb.ProfileLive.Sources do
 
     case Profiles.apply_import(socket.assigns.profile, choices) do
       {:ok, profile} ->
+        Profiles.broadcast_change(profile.id)
         count = length(choices.skills) + length(choices.custom)
 
         {:noreply,
