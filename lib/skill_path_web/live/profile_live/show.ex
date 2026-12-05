@@ -9,7 +9,10 @@ defmodule SkillPathWeb.ProfileLive.Show do
   import SkillPathWeb.AssistantComponents
   import SkillPathWeb.GapComponents
   import SkillPathWeb.PathComponents
+  import SkillPathWeb.PlanComponents, only: [plans_card: 1]
   import SkillPathWeb.ProfileComponents
+  import SkillPathWeb.ProfileLive.ClientInput
+  import SkillPathWeb.TodayComponents, only: [today_card: 1]
 
   alias SkillPath.AI.Jobs.Command
   alias SkillPath.AI.Jobs.GoalTargets
@@ -26,7 +29,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
   alias SkillPath.Profiles.Level
   alias SkillPath.Profiles.PlanGoal
   alias SkillPathWeb.LocalTime
-  alias SkillPathWeb.PathComponents
+  alias SkillPathWeb.ProfileLive.Confirmations
 
   @lists ~w(skills gaps goals)
 
@@ -147,7 +150,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
   end
 
   def handle_event("ask_confirm", %{"action" => action} = params, socket) do
-    {:noreply, assign(socket, :confirm, confirm_request(action, params, socket))}
+    {:noreply, assign(socket, :confirm, Confirmations.request(action, params, socket))}
   end
 
   def handle_event("cancel_confirm", _params, socket), do: {:noreply, assign(socket, :confirm, nil)}
@@ -419,7 +422,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
   # instead of logging the cap.
   def handle_event("stop_session", _params, %{assigns: %{session: %{} = session}} = socket) do
     if Planning.overran?(session),
-      do: {:noreply, assign(socket, :confirm, overran_request(session, socket.assigns.utc_offset))},
+      do: {:noreply, assign(socket, :confirm, Confirmations.stale_session(session, socket.assigns.utc_offset))},
       else: {:noreply, stop_session(socket, nil)}
   end
 
@@ -663,18 +666,6 @@ defmodule SkillPathWeb.ProfileLive.Show do
     end
   end
 
-  # A step id from the client, only if it is a step of the active path.
-  defp step_id(%{assigns: %{active_path: nil}}, _id), do: nil
-
-  defp step_id(socket, id) do
-    with {int, ""} <- Integer.parse(to_string(id)),
-         true <- Enum.any?(socket.assigns.active_path.steps, &(&1.id == int)) do
-      int
-    else
-      _invalid -> nil
-    end
-  end
-
   defp parse_minutes(""), do: nil
 
   defp parse_minutes(value) do
@@ -717,256 +708,6 @@ defmodule SkillPathWeb.ProfileLive.Show do
 
   defp toggle(set, id), do: if(MapSet.member?(set, id), do: MapSet.delete(set, id), else: MapSet.put(set, id))
 
-  defp selectable_ids(socket, "skills"), do: Enum.map(socket.assigns.profile.skills, & &1.skill_id)
-  defp selectable_ids(socket, "gaps"), do: Enum.map(socket.assigns.gaps.gaps, & &1.skill.id)
-  defp selectable_ids(socket, "goals"), do: Enum.map(socket.assigns.profile.goals, & &1.id)
-
-  # Ids from the client, kept only if they are on this page.
-  defp chosen_ids(socket, list, %{"id" => id}), do: chosen_ids(socket, list, [id])
-
-  defp chosen_ids(socket, list, ids) when is_list(ids) do
-    allowed = MapSet.new(selectable_ids(socket, list))
-
-    for id <- ids, {int, ""} <- [Integer.parse(to_string(id))], MapSet.member?(allowed, int), uniq: true, do: int
-  end
-
-  defp checked_ids(socket, list), do: chosen_ids(socket, list, MapSet.to_list(socket.assigns.checked[list]))
-
-  defp confirm_request("remove_skill", params, socket),
-    do: remove_skills_request(chosen_ids(socket, "skills", params), socket)
-
-  defp confirm_request("remove_skills", _params, socket), do: remove_skills_request(checked_ids(socket, "skills"), socket)
-
-  defp confirm_request("exclude_gap", params, socket),
-    do: exclude_gaps_request(chosen_ids(socket, "gaps", params), socket)
-
-  defp confirm_request("exclude_gaps", _params, socket), do: exclude_gaps_request(checked_ids(socket, "gaps"), socket)
-
-  defp confirm_request("delete_goal", params, socket),
-    do: delete_goals_request(chosen_ids(socket, "goals", params), socket)
-
-  defp confirm_request("delete_goals", _params, socket), do: delete_goals_request(checked_ids(socket, "goals"), socket)
-
-  defp confirm_request("remove_goal_target", %{"id" => id}, socket) do
-    with %Goal{} = goal <- editing_goal(socket),
-         {skill_id, ""} <- Integer.parse(id),
-         true <- Enum.any?(goal.targets, &(&1.skill_id == skill_id)) do
-      %{
-        title: "Remove this target skill?",
-        body: "It leaves the goal \"#{goal.title}\", so gaps and plans no longer include it for this goal.",
-        items: [socket.assigns.skill_names[skill_id]],
-        confirm_label: "Remove",
-        run: {:remove_goal_target, goal, skill_id}
-      }
-    else
-      _invalid -> nil
-    end
-  end
-
-  defp confirm_request("switch_path", %{"strategy" => strategy}, socket) do
-    strategy = parse_strategy(strategy, socket.assigns.preview.recommendation.strategy)
-
-    %{
-      title: "Switch to #{PathComponents.strategy_name(strategy)}?",
-      body:
-        "Finished steps, time logged and notes carry over to the new path, and the steps they cover are left out. " <>
-          "Your current path is archived, not deleted.",
-      items: [],
-      confirm_label: "Switch path",
-      run: {:start_path, strategy}
-    }
-  end
-
-  defp confirm_request("complete_step", %{"id" => id}, socket) do
-    with step_id when is_integer(step_id) <- step_id(socket, id),
-         %{status: :todo} = step <- Enum.find(socket.assigns.active_path.steps, &(&1.id == step_id)) do
-      %{
-        title: "Mark the whole step done?",
-        body:
-          "This finishes \"#{step.title}\" as a whole, not just today's session: your level in its skills goes up " <>
-            "and the next step comes up. Only stopping for today? Use Stop or Log time instead. You can undo it later.",
-        items: [],
-        confirm_label: "Mark step done",
-        tone: :primary,
-        input: %{
-          label: "How long did the whole step take?",
-          name: "minutes",
-          value: if(step.logged_minutes > 0, do: step.logged_minutes, else: step.minutes),
-          min: 1,
-          max: 10_000,
-          hint:
-            "Pre-filled with #{if step.logged_minutes > 0, do: "the time you logged", else: "the estimate"}. " <>
-              "It sets your pace for the steps left."
-        },
-        run: {:complete_step, step_id}
-      }
-    else
-      _invalid -> nil
-    end
-  end
-
-  defp confirm_request("delete_step", %{"id" => id}, socket) do
-    with step_id when is_integer(step_id) <- step_id(socket, id),
-         %{} = step <- Enum.find(socket.assigns.active_path.steps, &(&1.id == step_id)) do
-      sessions = Planning.step_sessions(socket.assigns.active_path, step_id)
-
-      %{
-        title: "Delete this step?",
-        body:
-          "The step and its #{length(sessions)} logged #{if length(sessions) == 1, do: "session", else: "sessions"} " <>
-            "(#{duration_text(Enum.sum_by(sessions, &(&1.minutes || 0)))}) are deleted. A re-plan will not add it back. " <>
-            "This cannot be undone.",
-        items: [step.title],
-        confirm_label: "Delete step",
-        run: {:delete_step, step_id}
-      }
-    else
-      _invalid -> nil
-    end
-  end
-
-  defp confirm_request("delete_session", %{"id" => id}, socket) do
-    with session_id when is_integer(session_id) <- pane_session_id(socket, id),
-         %{} = session <- Enum.find(socket.assigns.pane.sessions, &(&1.id == session_id)) do
-      %{
-        title: "Delete this session?",
-        body:
-          "#{duration_text(session.minutes)} comes off \"#{socket.assigns.pane.step.title}\", and its note is lost. " <>
-            "This cannot be undone.",
-        items: [],
-        confirm_label: "Delete session",
-        run: {:delete_session, session_id}
-      }
-    else
-      _invalid -> nil
-    end
-  end
-
-  defp confirm_request("complete_goal", params, socket),
-    do: complete_goals_request(open_goal_ids(socket, chosen_ids(socket, "goals", params)), socket)
-
-  defp confirm_request("complete_goals", _params, socket),
-    do: complete_goals_request(open_goal_ids(socket, checked_ids(socket, "goals")), socket)
-
-  defp confirm_request("cancel_session", _params, %{assigns: %{session: %{}}}) do
-    %{
-      title: "Discard this session?",
-      body: "The time on the timer is not logged.",
-      items: [],
-      confirm_label: "Discard",
-      run: :cancel_session
-    }
-  end
-
-  defp confirm_request("replan", _params, %{assigns: %{changes: %{diff: diff}}}) do
-    if PathDiff.empty?(diff) do
-      nil
-    else
-      %{
-        title: "Update your path?",
-        body:
-          "Finished steps stay. Steps left to do are replaced: #{length(diff.added)} added, " <>
-            "#{length(diff.removed)} no longer needed.",
-        items: Enum.map(diff.added, &"New: #{&1.title}") ++ Enum.map(diff.removed, &"No longer needed: #{&1.title}"),
-        confirm_label: "Update path",
-        run: :replan
-      }
-    end
-  end
-
-  defp confirm_request(_action, _params, _socket), do: nil
-
-  defp complete_goals_request([], _socket), do: nil
-
-  defp complete_goals_request(ids, socket) do
-    %{active_path: path, gaps: gaps, profile: profile} = socket.assigns
-    serves? = fn serves -> Enum.any?(serves, &(&1 in ids)) end
-    open_steps = if path, do: Enum.filter(path.steps, &(&1.status == :todo and serves?.(&1.serves))), else: []
-    open_gaps = Enum.count(gaps.gaps, &serves?.(&1.serves))
-    titles = for goal <- profile.goals, goal.id in ids, do: goal.title
-
-    %{
-      title: count_title("Mark", ids, "goal", "complete?"),
-      body: complete_goals_body(open_steps, open_gaps),
-      items: Enum.map(titles, &"Goal: #{&1}") ++ Enum.map(open_steps, &"Unfinished step: #{&1.title}"),
-      confirm_label: "Mark complete",
-      tone: if(open_steps == [] and open_gaps == 0, do: :primary),
-      run: {:complete_goals, ids}
-    }
-  end
-
-  defp complete_goals_body([], 0),
-    do: "Every target is reached. The goal keeps its label and can be reopened at any time."
-
-  defp complete_goals_body(open_steps, open_gaps) do
-    "Not everything is done yet: #{length(open_steps)} unfinished path " <>
-      "#{if length(open_steps) == 1, do: "step", else: "steps"} and #{open_gaps} skill " <>
-      "#{if open_gaps == 1, do: "gap", else: "gaps"} still serve it. Completing it takes its targets out of your gaps; " <>
-      "the path then offers to drop steps no other goal needs. Finished steps and logged time stay. You can reopen it."
-  end
-
-  defp open_goal_ids(socket, ids) do
-    open = for goal <- socket.assigns.profile.goals, is_nil(goal.completed_on), into: MapSet.new(), do: goal.id
-    Enum.filter(ids, &MapSet.member?(open, &1))
-  end
-
-  # A session id from the client, only if it is listed in the step pane.
-  defp pane_session_id(socket, id) do
-    with {int, ""} <- Integer.parse(to_string(id)),
-         true <- Enum.any?(socket.assigns.pane.sessions, &(&1.id == int)) do
-      int
-    else
-      _invalid -> nil
-    end
-  end
-
-  defp remove_skills_request([], _socket), do: nil
-
-  defp remove_skills_request(ids, socket) do
-    names = for ps <- socket.assigns.profile.skills, ps.skill_id in ids, do: ps.skill.name
-
-    %{
-      title: count_title("Remove", ids, "skill", "from your profile?"),
-      body: "Gap analysis and plans update straight away. You can add a skill again at any time.",
-      items: names,
-      confirm_label: "Remove",
-      run: {:remove_skills, ids}
-    }
-  end
-
-  defp exclude_gaps_request([], _socket), do: nil
-
-  defp exclude_gaps_request(ids, socket) do
-    names = for gap <- socket.assigns.gaps.gaps, gap.skill.id in ids, do: gap.skill.name
-
-    %{
-      title: count_title("Remove", ids, "skill", "from your gaps?"),
-      body: "They stay out of your plans even if a goal needs them. You can restore them below the table.",
-      items: names,
-      confirm_label: "Remove from gaps",
-      run: {:exclude_gaps, ids}
-    }
-  end
-
-  defp delete_goals_request([], _socket), do: nil
-
-  defp delete_goals_request(ids, socket) do
-    names = for goal <- socket.assigns.profile.goals, goal.id in ids, do: goal.title
-
-    %{
-      title: count_title("Delete", ids, "goal", "?"),
-      body:
-        if(length(ids) == 1, do: "Its", else: "Their") <>
-          " target skills leave your combined goal. This cannot be undone.",
-      items: names,
-      confirm_label: "Delete",
-      run: {:delete_goals, ids}
-    }
-  end
-
-  defp count_title(verb, [_one], noun, rest), do: String.replace("#{verb} this #{noun} #{rest}", " ?", "?")
-  defp count_title(verb, ids, noun, rest), do: String.replace("#{verb} #{length(ids)} #{noun}s #{rest}", " ?", "?")
-
   defp run_confirmed({:complete_step, step_id}, socket, params) do
     %{profile: profile, active_path: path} = socket.assigns
 
@@ -1000,29 +741,6 @@ defmodule SkillPathWeb.ProfileLive.Show do
       _not_running ->
         socket |> put_flash(:info, "That session was already stopped.") |> load_profile(socket.assigns.profile.id)
     end
-  end
-
-  defp overran_request(session, utc_offset) do
-    max = Planning.max_session_minutes()
-
-    %{
-      title: "Still studying?",
-      body:
-        "This timer has run since #{LocalTime.format(session.started_at, utc_offset, "%a %d %b, %H:%M")}, longer than one sitting " <>
-          "can log (#{duration_text(max)}). It was most likely left running. How long did you study?",
-      items: [],
-      confirm_label: "Stop and log",
-      tone: :primary,
-      input: %{
-        label: "Time you studied",
-        name: "minutes",
-        value: min(session.target_minutes || 30, max),
-        min: 1,
-        max: max,
-        hint: "Pre-filled with this session's target. Cancel keeps the timer running."
-      },
-      run: {:stop_session, session.id}
-    }
   end
 
   defp run_confirmed({:remove_skills, ids}, socket) do
@@ -1107,13 +825,6 @@ defmodule SkillPathWeb.ProfileLive.Show do
 
   defp plural([_one], noun), do: "1 #{noun}"
   defp plural(items, noun), do: "#{length(items)} #{noun}s"
-
-  defp find_goal(socket, goal_id) do
-    case Integer.parse(to_string(goal_id)) do
-      {id, ""} -> Enum.find(socket.assigns.profile.goals, &(&1.id == id))
-      _invalid -> nil
-    end
-  end
 
   defp start_assistant(socket, section, text) do
     profile = socket.assigns.profile
@@ -1328,8 +1039,6 @@ defmodule SkillPathWeb.ProfileLive.Show do
   defp noreply(socket), do: {:noreply, socket}
 
   # Maps a strategy name from the client to a known strategy, without creating atoms.
-  defp parse_strategy(value, default),
-    do: Enum.find(Planning.Builder.strategies(), default, &(Atom.to_string(&1) == value))
 
   # Maps form input to a known level without creating atoms from user input.
   defp parse_level(value), do: Enum.find(Level.all(), :intermediate, &(Atom.to_string(&1) == value))
@@ -1343,180 +1052,6 @@ defmodule SkillPathWeb.ProfileLive.Show do
       Enum.reduce(opts, msg, fn {key, value}, acc -> String.replace(acc, "%{#{key}}", to_string(value)) end)
     end)
     |> Enum.map_join("; ", fn {field, messages} -> "#{field} #{Enum.join(messages, ", ")}" end)
-  end
-
-  @impl true
-  def render(assigns) do
-    ~H"""
-    <Layouts.app flash={@flash}>
-      <.profile_header
-        profile={@profile}
-        form={@basics_form}
-        editing={@editing_basics}
-        stats={@stats}
-      />
-
-      <nav
-        class="tabs tabs-box flex-nowrap overflow-x-auto sm:w-fit"
-        id="profile-tabs"
-        aria-label="Profile sections"
-      >
-        <.link
-          :for={{tab, label, count} <- tabs(assigns)}
-          patch={~p"/profiles/#{@profile}?tab=#{tab}"}
-          id={"tab-#{tab}"}
-          aria-current={@tab == tab && "page"}
-          class={["tab gap-2 whitespace-nowrap", @tab == tab && "tab-active"]}
-        >
-          {label}
-          <span :if={count} class="badge badge-sm" aria-hidden="true">{elem(count, 0)}</span>
-          <span :if={count} class="sr-only">({elem(count, 0)} {elem(count, 1)})</span>
-        </.link>
-      </nav>
-
-      <.getting_started profile={@profile} items={Checklist.items(@profile, @active_path)} />
-
-      <.assistant_box section={@tab} ai={@ai[{:assistant, Assistant.sections()[@tab]}]} />
-
-      <.today_card
-        :if={@active_path && @tab != "path"}
-        path={@active_path}
-        progress={@progress}
-        session={@session}
-        week={@week}
-        minutes_per_day={@profile.minutes_per_day}
-        logging={@logging_step_id}
-        link_to_path={~p"/profiles/#{@profile}?tab=path"}
-      />
-
-      <div :if={@tab == "profile"} class="grid gap-6 lg:grid-cols-5" id="tab-panel-profile">
-        <div class="lg:col-span-3">
-          <.skills_card
-            profile={@profile}
-            query={@skill_query}
-            results={@skill_results}
-            new_level={@new_level}
-            exact_match?={@exact_match?}
-            checked={@checked["skills"]}
-          />
-        </div>
-        <div class="space-y-4 lg:col-span-2">
-          <.next_card
-            :if={@profile.goals == []}
-            title="Next: set your goals"
-            text="Pick up to three goals: a role, a project or a new stack."
-            tab="goals"
-            profile={@profile}
-          />
-          <.preferences_card form={@preferences_form} />
-        </div>
-      </div>
-
-      <div :if={@tab == "goals"} class="grid gap-6 lg:grid-cols-5" id="tab-panel-goals">
-        <div class="lg:col-span-3">
-          <.goals_card
-            profile={@profile}
-            plan_goal={@plan_goal}
-            skill_names={@skill_names}
-            goal_form={@goal_form}
-            checked={@checked["goals"]}
-            editing_goal_id={@editing_goal_id}
-            goal_edit_form={@goal_edit_form}
-            goal_suggestions={@goal_suggestions}
-            targets_ai={@editing_goal_id && @ai[{:targets, @editing_goal_id}]}
-            custom_suggestions={@custom_suggestions}
-            catalog_names={Enum.map(@catalog, & &1.name)}
-          />
-        </div>
-        <div class="space-y-4 lg:col-span-2">
-          <.plan_goal_card plan_goal={@plan_goal} skill_names={@skill_names} />
-          <.next_card
-            :if={@gaps.gaps != []}
-            title="Next: see your gaps"
-            text={"#{length(@gaps.gaps)} skills to learn for #{goals_phrase(Profiles.open_goal_count(@profile))}."}
-            tab="gaps"
-            profile={@profile}
-          />
-        </div>
-      </div>
-
-      <div :if={@tab == "gaps"} id="tab-panel-gaps" class="space-y-4">
-        <.gaps_card
-          result={@gaps}
-          groups={@gap_groups}
-          labels={@labels}
-          checked={@checked["gaps"]}
-          excluded={@excluded_skills}
-          skill_names={Enum.map(@catalog, & &1.name)}
-          has_targets?={@plan_goal.targets != [] or @profile.extra_targets != []}
-          selected={@selected_gap_id}
-          context={@gap_context}
-          step_positions={@step_positions}
-        />
-        <.next_card
-          :if={@gaps.gaps != [] and is_nil(@active_path)}
-          title="Next: choose your path"
-          text="Three ways through these gaps, in your daily sessions."
-          tab="path"
-          profile={@profile}
-        />
-      </div>
-
-      <div :if={@tab == "path"} id="tab-panel-path" class="space-y-6">
-        <p :if={@gaps.gaps == [] and is_nil(@active_path)} class="text-base-content/75">
-          No gaps to plan for yet. Add a goal first.
-        </p>
-        <.active_path_card
-          :if={@active_path}
-          path={@active_path}
-          progress={@progress}
-          changes={@changes}
-          pane={@pane}
-          ai={@ai}
-          utc_offset={@utc_offset}
-          logging={@logging_step_id}
-          session={@session}
-          week={@week}
-          minutes_per_day={@profile.minutes_per_day}
-          labels={@labels}
-        />
-        <details
-          :if={@active_path && @gaps.gaps != []}
-          class="collapse collapse-arrow border border-base-300"
-          id="switch-plans"
-          phx-mounted={JS.ignore_attributes(["open"])}
-        >
-          <summary class="collapse-title text-sm font-medium">Compare or switch plans</summary>
-          <div class="collapse-content">
-            <.plans_card
-              preview={@preview}
-              selected={@selected_strategy}
-              current={@active_path.strategy}
-              minutes_per_day={@profile.minutes_per_day}
-              deadline={@profile.deadline}
-              labels={@labels}
-              skill_names={@skill_names}
-              has_active?={true}
-              profile={@profile}
-              framed={false}
-            />
-          </div>
-        </details>
-        <.plans_card
-          :if={is_nil(@active_path) and @gaps.gaps != []}
-          preview={@preview}
-          selected={@selected_strategy}
-          minutes_per_day={@profile.minutes_per_day}
-          deadline={@profile.deadline}
-          labels={@labels}
-          skill_names={@skill_names}
-          has_active?={@active_path != nil}
-          profile={@profile}
-        />
-      </div>
-      <.confirm_modal confirm={@confirm} />
-    </Layouts.app>
-    """
   end
 
   defp tabs(assigns) do

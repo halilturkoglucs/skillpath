@@ -376,7 +376,7 @@ defmodule SkillPathWeb.ProfileLiveTest do
       view |> element("#start-session") |> render_click()
       assert has_element?(view, "#today", "Session running")
       assert has_element?(view, "#path-status", "In progress")
-      assert has_element?(view, "[phx-hook='SkillPathWeb.PathComponents.SessionTimer']")
+      assert has_element?(view, "[phx-hook='SkillPathWeb.TodayComponents.SessionTimer']")
       view |> element("#stop-session") |> render_click()
       assert has_element?(view, "#today", "done of about")
       assert has_element?(view, "#path-status", "In progress")

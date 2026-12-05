@@ -1,0 +1,168 @@
+<Layouts.app flash={@flash}>
+  <.profile_header
+    profile={@profile}
+    form={@basics_form}
+    editing={@editing_basics}
+    stats={@stats}
+  />
+
+  <nav
+    class="tabs tabs-box flex-nowrap overflow-x-auto sm:w-fit"
+    id="profile-tabs"
+    aria-label="Profile sections"
+  >
+    <.link
+      :for={{tab, label, count} <- tabs(assigns)}
+      patch={~p"/profiles/#{@profile}?tab=#{tab}"}
+      id={"tab-#{tab}"}
+      aria-current={@tab == tab && "page"}
+      class={["tab gap-2 whitespace-nowrap", @tab == tab && "tab-active"]}
+    >
+      {label}
+      <span :if={count} class="badge badge-sm" aria-hidden="true">{elem(count, 0)}</span>
+      <span :if={count} class="sr-only">({elem(count, 0)} {elem(count, 1)})</span>
+    </.link>
+  </nav>
+
+  <.getting_started profile={@profile} items={Checklist.items(@profile, @active_path)} />
+
+  <.assistant_box section={@tab} ai={@ai[{:assistant, Assistant.sections()[@tab]}]} />
+
+  <.today_card
+    :if={@active_path && @tab != "path"}
+    path={@active_path}
+    progress={@progress}
+    session={@session}
+    week={@week}
+    minutes_per_day={@profile.minutes_per_day}
+    logging={@logging_step_id}
+    link_to_path={~p"/profiles/#{@profile}?tab=path"}
+  />
+
+  <div :if={@tab == "profile"} class="grid gap-6 lg:grid-cols-5" id="tab-panel-profile">
+    <div class="lg:col-span-3">
+      <.skills_card
+        profile={@profile}
+        query={@skill_query}
+        results={@skill_results}
+        new_level={@new_level}
+        exact_match?={@exact_match?}
+        checked={@checked["skills"]}
+      />
+    </div>
+    <div class="space-y-4 lg:col-span-2">
+      <.next_card
+        :if={@profile.goals == []}
+        title="Next: set your goals"
+        text="Pick up to three goals: a role, a project or a new stack."
+        tab="goals"
+        profile={@profile}
+      />
+      <.preferences_card form={@preferences_form} />
+    </div>
+  </div>
+
+  <div :if={@tab == "goals"} class="grid gap-6 lg:grid-cols-5" id="tab-panel-goals">
+    <div class="lg:col-span-3">
+      <.goals_card
+        profile={@profile}
+        plan_goal={@plan_goal}
+        skill_names={@skill_names}
+        goal_form={@goal_form}
+        checked={@checked["goals"]}
+        editing_goal_id={@editing_goal_id}
+        goal_edit_form={@goal_edit_form}
+        goal_suggestions={@goal_suggestions}
+        targets_ai={@editing_goal_id && @ai[{:targets, @editing_goal_id}]}
+        custom_suggestions={@custom_suggestions}
+        catalog_names={Enum.map(@catalog, & &1.name)}
+      />
+    </div>
+    <div class="space-y-4 lg:col-span-2">
+      <.plan_goal_card plan_goal={@plan_goal} skill_names={@skill_names} />
+      <.next_card
+        :if={@gaps.gaps != []}
+        title="Next: see your gaps"
+        text={"#{length(@gaps.gaps)} skills to learn for #{goals_phrase(Profiles.open_goal_count(@profile))}."}
+        tab="gaps"
+        profile={@profile}
+      />
+    </div>
+  </div>
+
+  <div :if={@tab == "gaps"} id="tab-panel-gaps" class="space-y-4">
+    <.gaps_card
+      result={@gaps}
+      groups={@gap_groups}
+      labels={@labels}
+      checked={@checked["gaps"]}
+      excluded={@excluded_skills}
+      skill_names={Enum.map(@catalog, & &1.name)}
+      has_targets?={@plan_goal.targets != [] or @profile.extra_targets != []}
+      selected={@selected_gap_id}
+      context={@gap_context}
+      step_positions={@step_positions}
+    />
+    <.next_card
+      :if={@gaps.gaps != [] and is_nil(@active_path)}
+      title="Next: choose your path"
+      text="Three ways through these gaps, in your daily sessions."
+      tab="path"
+      profile={@profile}
+    />
+  </div>
+
+  <div :if={@tab == "path"} id="tab-panel-path" class="space-y-6">
+    <p :if={@gaps.gaps == [] and is_nil(@active_path)} class="text-base-content/75">
+      No gaps to plan for yet. Add a goal first.
+    </p>
+    <.active_path_card
+      :if={@active_path}
+      path={@active_path}
+      progress={@progress}
+      changes={@changes}
+      pane={@pane}
+      ai={@ai}
+      utc_offset={@utc_offset}
+      logging={@logging_step_id}
+      session={@session}
+      week={@week}
+      minutes_per_day={@profile.minutes_per_day}
+      labels={@labels}
+    />
+    <details
+      :if={@active_path && @gaps.gaps != []}
+      class="collapse collapse-arrow border border-base-300"
+      id="switch-plans"
+      phx-mounted={JS.ignore_attributes(["open"])}
+    >
+      <summary class="collapse-title text-sm font-medium">Compare or switch plans</summary>
+      <div class="collapse-content">
+        <.plans_card
+          preview={@preview}
+          selected={@selected_strategy}
+          current={@active_path.strategy}
+          minutes_per_day={@profile.minutes_per_day}
+          deadline={@profile.deadline}
+          labels={@labels}
+          skill_names={@skill_names}
+          has_active?={true}
+          profile={@profile}
+          framed={false}
+        />
+      </div>
+    </details>
+    <.plans_card
+      :if={is_nil(@active_path) and @gaps.gaps != []}
+      preview={@preview}
+      selected={@selected_strategy}
+      minutes_per_day={@profile.minutes_per_day}
+      deadline={@profile.deadline}
+      labels={@labels}
+      skill_names={@skill_names}
+      has_active?={@active_path != nil}
+      profile={@profile}
+    />
+  </div>
+  <.confirm_modal confirm={@confirm} />
+</Layouts.app>
