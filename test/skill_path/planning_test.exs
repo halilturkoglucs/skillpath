@@ -205,6 +205,19 @@ defmodule SkillPath.PlanningTest do
       assert Planning.progress(path, profile).done_minutes > 0
     end
 
+    test "learn by building starts with the language the other gaps build on", %{profile: _profile} do
+      {:ok, learner} = Profiles.create_profile(%{name: "New to Elixir"})
+      {:ok, _goal} = Profiles.create_goal_from_template(learner, "elixir_backend")
+      learner = Profiles.get_profile!(learner.id)
+      tree = Catalog.tree()
+      %{plans: plans} = Planning.preview_plans(learner, Planning.gap_analysis(learner, tree), tree)
+
+      for strategy <- [:project, :fastest] do
+        [first | _] = Enum.find(plans, &(&1.strategy == strategy)).steps
+        assert first.title =~ "Elixir", "#{strategy} starts with #{first.title}"
+      end
+    end
+
     test "sessions: a timer left running asks; the learner's minutes count, within limits", %{profile: profile} do
       tree = Catalog.tree()
       %{plans: [fastest | _]} = Planning.preview_plans(profile, Planning.gap_analysis(profile, tree), tree)

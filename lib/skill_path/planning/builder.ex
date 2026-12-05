@@ -121,21 +121,27 @@ defmodule SkillPath.Planning.Builder do
   ## Steps per strategy
 
   defp steps(:fastest, gaps, tree) do
+    deps = dependents(gaps, tree)
+
     gaps
-    |> Enum.sort_by(&skill_order(&1, tree))
+    |> Enum.sort_by(&skill_order(&1, tree, deps))
     |> Enum.flat_map(&level_steps(&1, factor: 0.85))
   end
 
   defp steps(:foundations, gaps, tree) do
+    deps = dependents(gaps, tree)
+
     gaps
     |> Enum.flat_map(&level_steps(&1, factor: 1.1))
-    |> Enum.sort_by(fn step -> {step.to_level, skill_order(step, tree)} end)
+    |> Enum.sort_by(fn step -> {step.to_level, skill_order(step, tree, deps)} end)
   end
 
   defp steps(:project, gaps, tree) do
+    deps = dependents(gaps, tree)
+
     basics =
       gaps
-      |> Enum.sort_by(&skill_order(&1, tree))
+      |> Enum.sort_by(&skill_order(&1, tree, deps))
       |> Enum.filter(&(&1.current == 0))
       |> Enum.map(&level_step(&1, 1, []))
 
@@ -217,12 +223,24 @@ defmodule SkillPath.Planning.Builder do
   defp join_names([one]), do: one
   defp join_names(names), do: Enum.join(Enum.drop(names, -1), ", ") <> " and " <> List.last(names)
 
-  # Parents before children; then skills that serve more goals; then by name.
-  defp skill_order(%Gap{skill: skill, serves: serves}, tree),
-    do: {Tree.depth(tree, skill.id), -length(serves), skill.name}
+  # Parents before children; then skills more of the other gaps build on
+  # (Elixir before "API" when Phoenix and Ecto are also to learn); then
+  # skills that serve more goals; then by name.
+  defp skill_order(%Gap{skill: skill, serves: serves}, tree, deps),
+    do: {Tree.depth(tree, skill.id), -Map.get(deps, skill.id, 0), -length(serves), skill.name}
 
-  defp skill_order(%Step{skill_ids: [id | _], serves: serves}, tree),
-    do: {Tree.depth(tree, id), -length(serves), tree.skills[id].name}
+  defp skill_order(%Step{skill_ids: [id | _], serves: serves}, tree, deps),
+    do: {Tree.depth(tree, id), -Map.get(deps, id, 0), -length(serves), tree.skills[id].name}
+
+  # How many of the other gaps sit under each gap skill in the tree.
+  defp dependents(gaps, tree) do
+    ids = MapSet.new(gaps, & &1.skill.id)
+
+    gaps
+    |> Enum.flat_map(fn gap -> tree |> Tree.ancestors(gap.skill.id) |> Enum.map(& &1.id) end)
+    |> Enum.filter(&MapSet.member?(ids, &1))
+    |> Enum.frequencies()
+  end
 
   defp root_id(tree, skill_id) do
     case Tree.ancestors(tree, skill_id) do

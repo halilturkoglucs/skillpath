@@ -6,6 +6,7 @@ defmodule SkillPath.AI.JobsTest do
   alias SkillPath.AI.Jobs.GoalTargets
   alias SkillPath.AI.Jobs.StepCoach
   alias SkillPath.Catalog
+  alias SkillPath.Profiles
 
   setup do
     Catalog.seed!()
@@ -121,6 +122,42 @@ defmodule SkillPath.AI.JobsTest do
     assert "Haskell-ish DSL" in draft.unmatched
     assert draft.years == 4
     assert Enum.any?(warnings, &(&1 =~ "goal came from word matching"))
+  end
+
+  test "draft profile: skills named in the answers join the goal, even a ready-made one", %{skills: skills} do
+    answer = %{
+      "skills" => [%{"skill" => "Python", "level" => "advanced"}],
+      "home_stacks" => [],
+      "goal" => %{"template" => "elixir_backend", "title" => "Elixir backend developer", "targets" => []},
+      "depth" => 50,
+      "hands_on" => 50,
+      "weak_spots" => []
+    }
+
+    input = %{
+      skills: skills,
+      about: "Python dev, I want to become an Elixir backend developer.",
+      cv: "",
+      answers: [{"What do you want to build first?", "Real-time features (LiveView)"}, {"Python?", "Yes, Python"}]
+    }
+
+    live_view = Enum.find(skills, &(&1.name == "Phoenix LiveView"))
+    python = Enum.find(skills, &(&1.name == "Python"))
+
+    assert {:ok, draft, warnings} = DraftProfile.cast(answer, input)
+    assert live_view.id in Enum.map(draft.goal.targets, & &1.skill_id)
+    refute python.id in Enum.map(draft.goal.targets, & &1.skill_id)
+    assert Enum.any?(warnings, &(&1 =~ "Phoenix LiveView"))
+
+    # Without AI the rules do the same.
+    assert live_view.id in Enum.map(DraftProfile.fallback(input).goal.targets, & &1.skill_id)
+
+    # Saved, the goal keeps the template's targets and adds LiveView.
+    {:ok, profile} = Profiles.create_profile(%{name: "Ada"})
+    {:ok, goal} = Profiles.create_goal_from_template(profile, "elixir_backend", draft.goal.targets)
+    ids = Enum.map(goal.targets, & &1.skill_id)
+    assert live_view.id in ids
+    assert Enum.find(skills, &(&1.name == "Ecto")).id in ids
   end
 
   test "draft profile for skills only (Sources page): no warnings about goals or stacks it never uses",

@@ -44,7 +44,7 @@ defmodule SkillPath.Planning.ProgressTest do
   end
 
   test "pace from logged time rescales what is left; known steps do not count" do
-    steps = [step(1, 100, :done, 150), step(2, 100, :skipped), step(3, 200)]
+    steps = [step(1, 600, :done, 900), step(2, 100, :skipped), step(3, 200)]
     progress = Progress.summarize(steps, @dates, @schedule, @start)
 
     assert progress.pace == 1.5
@@ -52,7 +52,14 @@ defmodule SkillPath.Planning.ProgressTest do
   end
 
   test "pace is kept between 0.5 and 2" do
-    assert Progress.summarize([step(1, 10, :done, 500), step(2, 10)], @dates, @schedule, @start).pace == 2.0
+    assert Progress.summarize([step(1, 600, :done, 6000), step(2, 10)], @dates, @schedule, @start).pace == 2.0
+    assert Progress.summarize([step(1, 600, :done, 6), step(2, 10)], @dates, @schedule, @start).pace == 0.5
+  end
+
+  test "one quick short step barely moves the pace; more timed work moves it further" do
+    # 10 of 60 estimated minutes: raw pace 0.17, but on 1 h of evidence only a tenth of the way.
+    assert Progress.summarize([step(1, 60, :done, 10), step(2, 600)], @dates, @schedule, @start).pace == 0.92
+    assert Progress.summarize([step(1, 300, :done, 50), step(2, 600)], @dates, @schedule, @start).pace == 0.58
   end
 
   test "a finished path has no next step and no finish date" do

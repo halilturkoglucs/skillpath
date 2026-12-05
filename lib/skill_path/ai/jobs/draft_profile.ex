@@ -67,7 +67,8 @@ defmodule SkillPath.AI.Jobs.DraftProfile do
     Weak spots (pick from these): #{Enum.join(Preferences.weak_spot_options(), ", ")}
 
     Rules: skills = what they already know. goal = what they want to learn; use a ready-made goal key when one
-    fits, else null and write a title. goal targets = skills the goal needs. depth 0 means fastest route,
+    fits, else null and write a title. goal targets = skills the goal needs, always including every catalog skill
+    they say they want to learn in their text or answers (also when you use a ready-made goal). depth 0 means fastest route,
     100 deep foundations; hands_on 0 means theory first, 100 learn by building. minutes_per_day only if stated.
     unmatched = skills they know that are not in the catalog. notes = one or two sentences on what matters to them.
     """
@@ -154,8 +155,36 @@ defmodule SkillPath.AI.Jobs.DraftProfile do
       |> fill(:home_stacks, [], rules, "Home stacks came from word matching.")
       |> fill(:years, nil, rules, nil)
       |> fill(:minutes_per_day, nil, rules, nil)
+      |> add_wanted(input)
 
     {:ok, draft, Enum.reverse(warnings)}
+  end
+
+  # Skills the learner says they want in their answers ("Real-time features
+  # (LiveView)") belong to the goal, whatever the model returned. Skills
+  # they already have are left out.
+  defp add_wanted({%{goal: %{targets: targets} = goal} = draft, warnings}, input) do
+    have = MapSet.new(draft.skills ++ targets, & &1.skill_id)
+    missing = input |> wanted(draft.skills) |> Enum.reject(&MapSet.member?(have, &1.skill_id))
+
+    if missing == [] do
+      {draft, warnings}
+    else
+      names = input.skills |> Enum.filter(&(&1.id in Enum.map(missing, fn t -> t.skill_id end))) |> Enum.map(& &1.name)
+      message = "Added #{Enum.join(names, ", ")} to the goal: you named it in your answers."
+      {%{draft | goal: %{goal | targets: targets ++ missing}}, [message | warnings]}
+    end
+  end
+
+  defp add_wanted(acc, _input), do: acc
+
+  defp wanted(input, known) do
+    known = MapSet.new(known, & &1.skill_id)
+
+    (input.answers || [])
+    |> Enum.map_join("\n", fn {_question, answer} -> answer end)
+    |> TargetSuggester.suggest(input.skills)
+    |> Enum.reject(&MapSet.member?(known, &1.skill_id))
   end
 
   defp fill({draft, warnings}, key, empty, rules, message) do
@@ -203,8 +232,14 @@ defmodule SkillPath.AI.Jobs.DraftProfile do
       {nil, nil} ->
         nil
 
+      # A ready-made goal brings its own targets; these are the extra ones.
       {%{} = template, _title} ->
-        %{template: template.key, title: template.title, description: template.description, targets: []}
+        %{
+          template: template.key,
+          title: template.title,
+          description: template.description,
+          targets: Enum.map(cast_skills(catalog, goal["targets"], false), &Map.delete(&1, :evidence))
+        }
 
       {nil, title} ->
         %{
@@ -229,7 +264,10 @@ defmodule SkillPath.AI.Jobs.DraftProfile do
       home_stacks: stacks_in(text),
       years: years_in(lower),
       minutes_per_day: minutes_in(lower),
-      goal: template_for(lower),
+      goal:
+        lower
+        |> template_for()
+        |> with_targets(wanted(input, known_skills(input.about <> "\n" <> (input.cv || ""), input.skills))),
       depth: lean(lower, ~w(fast quick quickly asap soon job), ~w(deep foundations understand internals thorough)),
       hands_on:
         lean(lower, ~w(theory read reading books course courses), ~w(build building project projects hands practice)),
@@ -285,6 +323,9 @@ defmodule SkillPath.AI.Jobs.DraftProfile do
         nil
     end
   end
+
+  defp with_targets(nil, _targets), do: nil
+  defp with_targets(goal, targets), do: %{goal | targets: targets}
 
   defp lean(text, low_words, high_words) do
     low = Enum.count(low_words, &word?(text, &1))

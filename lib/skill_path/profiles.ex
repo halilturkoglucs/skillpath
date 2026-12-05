@@ -185,8 +185,8 @@ defmodule SkillPath.Profiles do
 
   defp put_onboarding_goal(_profile, nil), do: :ok
 
-  defp put_onboarding_goal(profile, %{template: key}) when is_binary(key) do
-    with {:ok, _goal} <- create_goal_from_template(profile, key), do: :ok
+  defp put_onboarding_goal(profile, %{template: key} = goal) when is_binary(key) do
+    with {:ok, _goal} <- create_goal_from_template(profile, key, Map.get(goal, :targets, [])), do: :ok
   end
 
   defp put_onboarding_goal(profile, goal) do
@@ -212,18 +212,25 @@ defmodule SkillPath.Profiles do
     end
   end
 
-  @doc "Adds a goal from a template, resolving its targets through the catalog."
-  @spec create_goal_from_template(Profile.t(), String.t()) ::
+  @doc """
+  Adds a goal from a template, resolving its targets through the catalog.
+  `extra` targets (skills the learner asked for on top) are added; for a
+  skill in both, the template's level stays.
+  """
+  @spec create_goal_from_template(Profile.t(), String.t(), [%{skill_id: pos_integer(), level: atom()}]) ::
           {:ok, Goal.t()} | {:error, Ecto.Changeset.t() | :unknown_template}
-  def create_goal_from_template(%Profile{} = profile, key) do
+  def create_goal_from_template(%Profile{} = profile, key, extra \\ []) do
     case GoalTemplates.fetch(key) do
       {:ok, template} ->
+        targets = GoalTemplates.targets(template, Catalog.list_skills())
+        extra = Enum.map(extra, &%{skill_id: &1.skill_id, level: &1.level})
+
         create_goal(profile, %{
           kind: template.kind,
           title: template.title,
           description: template.description,
           template: template.key,
-          targets: GoalTemplates.targets(template, Catalog.list_skills())
+          targets: Enum.uniq_by(targets ++ extra, & &1.skill_id)
         })
 
       :error ->

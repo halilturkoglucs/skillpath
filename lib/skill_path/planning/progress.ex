@@ -5,7 +5,9 @@ defmodule SkillPath.Planning.Progress do
   * **Done and next:** steps done or already known, and the first step left.
   * **Pace:** time the learner logged against the estimate for the same
     steps. At 1.5 steps take half again as long, so what is left is scaled
-    the same way (kept between 0.5 and 2 so one odd step does not swing it).
+    the same way. The pace trusts the evidence in proportion: until 10 h of
+    estimated work is timed it moves only part of the way from 1, so one
+    quick step cannot halve the rest of the path; it stays between 0.5 and 2.
   * **Drift:** minutes finished compared with the minutes the schedule
     expected since the start date, not counting days the path was paused.
     More than three sessions either way is behind or ahead; anything closer
@@ -22,6 +24,8 @@ defmodule SkillPath.Planning.Progress do
   @drift_sessions 3
   @min_pace 0.5
   @max_pace 2.0
+  # Minutes of timed estimate at which the measured pace counts in full.
+  @full_evidence 600
 
   defstruct [
     :total,
@@ -114,7 +118,8 @@ defmodule SkillPath.Planning.Progress do
 
       estimated ->
         actual = timed |> Enum.map(& &1.actual_minutes) |> Enum.sum()
-        clamp(actual / estimated)
+        weight = min(1.0, estimated / @full_evidence)
+        clamp(1 + (actual / estimated - 1) * weight)
     end
   end
 
