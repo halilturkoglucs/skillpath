@@ -12,6 +12,10 @@ defmodule SkillPath.Planning.Progress do
     is on track.
   * **Partial credit:** time logged on a step not yet finished counts, up
     to that step's estimate.
+  * **Studied:** the time the learner actually spent: logged sessions, or
+    the time they gave when marking a step done if that is more. Progress
+    and drift count estimates instead, so a step finished fast still counts
+    in full.
   """
   alias SkillPath.Planning.PathStep
 
@@ -24,6 +28,7 @@ defmodule SkillPath.Planning.Progress do
     :finished,
     :next_step,
     :done_minutes,
+    :studied_minutes,
     :remaining_minutes,
     :pace,
     :drift,
@@ -47,6 +52,7 @@ defmodule SkillPath.Planning.Progress do
           finished: non_neg_integer(),
           next_step: PathStep.t() | nil,
           done_minutes: non_neg_integer(),
+          studied_minutes: non_neg_integer(),
           remaining_minutes: non_neg_integer(),
           pace: float() | nil,
           drift: drift(),
@@ -77,6 +83,7 @@ defmodule SkillPath.Planning.Progress do
       finished: length(finished),
       next_step: List.first(todo),
       done_minutes: done_minutes,
+      studied_minutes: steps |> Enum.map(&studied/1) |> Enum.sum(),
       remaining_minutes: remaining,
       pace: pace,
       drift: drift(done_minutes, dates, schedule, today, todo == []),
@@ -90,6 +97,11 @@ defmodule SkillPath.Planning.Progress do
   def learning_days(from, to, days_per_week), do: max(0, floor(Date.diff(to, from) * days_per_week / 7))
 
   defp sum_minutes(steps), do: steps |> Enum.map(& &1.minutes) |> Enum.sum()
+
+  defp studied(%PathStep{status: :done, actual_minutes: actual, logged_minutes: logged}),
+    do: max(actual || 0, logged || 0)
+
+  defp studied(%PathStep{logged_minutes: logged}), do: logged || 0
 
   # Only steps the learner did and timed count: "already knew it" says
   # nothing about their speed.

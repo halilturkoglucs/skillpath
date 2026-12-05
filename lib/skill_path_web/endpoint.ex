@@ -11,9 +11,14 @@ defmodule SkillPathWeb.Endpoint do
     same_site: "Lax"
   ]
 
+  # Browser tests share their Ecto sandbox with the server through the user agent.
+  if sandbox = Application.compile_env(:skill_path, :sandbox) do
+    plug Phoenix.Ecto.SQL.Sandbox, sandbox: sandbox
+  end
+
   socket "/live", Phoenix.LiveView.Socket,
-    websocket: [connect_info: [session: @session_options]],
-    longpoll: [connect_info: [session: @session_options]]
+    websocket: [connect_info: [:user_agent, session: @session_options]],
+    longpoll: [connect_info: [:user_agent, session: @session_options]]
 
   # Serve at "/" the static files from "priv/static" directory.
   #

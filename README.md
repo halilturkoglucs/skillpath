@@ -38,6 +38,7 @@ Updated with every feature commit. Full plan: [`docs/plan.md`](docs/plan.md).
 | 4/5. "How am I doing?" on the path: AI (or rules) explains drift, pace and pending re-plans, with actions (update the path, resume) wired to the page; advice clears when the path changes | Done |
 | 5. Assistant box on every tab: plain-words requests become proposed changes from a per-tab allow-list, applied only when ticked (removals start unticked); 500 characters, 6 actions and 20 requests an hour per profile; rules read the same commands without AI | Done |
 | 4. Switching plans keeps finished steps, logged time, notes and sessions; plan comparison follows the plan in view (vs. recommended, fit per card) | Done |
+| Browser end-to-end tests (`mix test.e2e`): onboarding to a started path, session timer, duration sliders, mark done, pause, plan comparison, assistant with the AI down; times shown in the learner's clock | Done |
 | Security hardening around the LLM | Planned, see plan |
 
 ### Extensions (tie-breakers)
@@ -66,12 +67,12 @@ Uploaded files are read once and not stored. AI answers are cached in memory (no
 ## Next (outside this challenge's scope)
 
 - **Semantic caching:** reuse an AI answer when a new prompt *means* the same as a cached one (embedding similarity above a threshold), not only when it is identical. Needs an embedding model and a vector index, and care that a near match never returns another learner's answer.
-- Browser end-to-end tests for the JavaScript hooks (see `docs/testing.md`).
+- Dates in the learner's time zone: "today" (pause dates, finish dates, the schedule) still follows UTC, so for an hour or two around midnight it can be a day off. Times of day already show in the learner's clock.
 - Reading frameworks from GitHub repos' manifests (`mix.exs`, `package.json`), not just languages and topics.
 
 ## Tests
 
-`mix test` runs the unit, integration, user-story and edge-case tests. `mix test.load` runs the load scenarios. No test calls a real LLM. See `docs/testing.md` for the layers, and `docs/algorithms.md` for what the core costs.
+`mix test` runs the unit, integration, user-story and edge-case tests. `mix test.load` runs the load scenarios. `mix test.e2e` runs the browser tests in headless Chromium; they need Node once: `npm --prefix assets ci && npx --prefix assets playwright install chromium`. No test calls a real LLM. See `docs/testing.md` for the layers, and `docs/algorithms.md` for what the core costs.
 
 ## Repository layout
 

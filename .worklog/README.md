@@ -180,9 +180,17 @@ Each decision has an ID (D1, D2, …), is logged in or before the first commit t
 - **Why:** a learner who tries another approach should not be punished for it. Trade-off: steps are matched by skills and target level, so a step with the same skill at another level counts as new.
 - **Agent's role:** I reported both; the agent chose the matching rule and the start-date rule.
 
+### D22. Browser end-to-end tests, and times in the learner's own clock
+
+- **When:** day 2 · **Area:** testing, interface
+- **Context:** LiveView tests never ran the JavaScript hooks (session timer, duration sliders), and stored UTC times showed as is, an hour off in Europe. Options: Wallaby with ChromeDriver (the installed driver did not match Chrome); PhoenixTest with Playwright, which brings its own Chromium. For times: a time-zone database dependency; the browser's UTC offset.
+- **Choice:** `phoenix_test_playwright` tests in `test/e2e/`, tagged `:e2e`, run by `mix test.e2e`, one browser at a time in the Ecto sandbox; the AI stays offline so they cover the rules fallback. The browser sends its UTC offset when the LiveView connects, and session, revision and run times are shown in it.
+- **Why:** the same PhoenixTest API as the rest of the suite, and no driver to keep in step with Chrome. Trade-off: needs Node; the offset is today's, so an old time across a daylight-saving change can be an hour off.
+- **Agent's role:** I asked for e2e tests and a full run through the app in Chrome, then fixes. The agent walked every tab, found nine problems (also: Studied showed estimates, a switch button for the path already followed, a false warning on Sources), wrote a failing test for each, and chose the tool and the offset approach.
+
 ## Anything else
 
 - **Looking back:** the decisions that paid off most were the ones made first: rules before AI (D7, D10) meant every AI feature had a tested floor before it had a prompt, and one runner (D16) meant one failure path to test instead of six. Machine checks (D3, D4) did more for idiomatic code than reading it myself in a new language.
 - **What I would change:** start the test layers (D17) on day 1 instead of after the features; a few LiveView tests were written after the code. Measure provider latency before routing (D8 was changed in D16 after measuring).
 - **How the agent was used:** I set goals, constraints and the UX, and checked each result in the browser; the agent proposed designs, wrote the code test-first where asked, and ran precommit, Dialyzer and the browser checks before each commit. Where I overruled it is noted per decision (D5, D6, D8).
-- **Known limits and next steps:** see "Next" in `README.md` (semantic caching, browser end-to-end tests, GitHub manifests).
+- **Known limits and next steps:** see "Next" in `README.md` (semantic caching, GitHub manifests, dates in the learner's time zone).

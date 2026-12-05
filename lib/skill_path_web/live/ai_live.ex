@@ -9,6 +9,7 @@ defmodule SkillPathWeb.AILive do
   alias SkillPath.AI
   alias SkillPath.AI.Explain
   alias SkillPath.AI.Settings
+  alias SkillPathWeb.LocalTime
 
   @chaos_help %{
     "off" => "Normal: every call goes to the model.",
@@ -230,7 +231,7 @@ defmodule SkillPathWeb.AILive do
                 <tbody>
                   <tr :for={run <- @runs} id={"run-#{run.id}"} class="align-top">
                     <td class="whitespace-nowrap">
-                      {Calendar.strftime(run.inserted_at, "%d %b %H:%M")}
+                      {LocalTime.format(run.inserted_at, @utc_offset, "%d %b %H:%M")}
                     </td>
                     <td>{job_label(run.job)}</td>
                     <td>
@@ -278,10 +279,13 @@ defmodule SkillPathWeb.AILive do
     "draft_profile" => "Profile draft",
     "goal_targets" => "Goal targets",
     "step_coach" => "Study plan",
-    "path_advice" => "Path advice"
+    "path_advice" => "Path advice",
+    "assistant_command" => "Assistant request"
   }
 
-  defp job_label(name), do: Map.get(@job_labels, name, name)
+  @doc "The plain name of an AI job, from the name its runs are logged under."
+  @spec job_label(String.t()) :: String.t()
+  def job_label(name), do: Map.get(@job_labels, name, name)
 
   defp format_ms(nil), do: "–"
   defp format_ms(ms) when ms < 1_000, do: "#{ms} ms"

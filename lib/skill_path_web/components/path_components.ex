@@ -5,6 +5,7 @@ defmodule SkillPathWeb.PathComponents do
   alias SkillPath.Planning.Comparison
   alias SkillPath.Planning.Progress
   alias SkillPath.Planning.StudySession
+  alias SkillPathWeb.LocalTime
 
   @strategy_names %{
     fastest: "Fastest to job-ready",
@@ -140,7 +141,15 @@ defmodule SkillPathWeb.PathComponents do
         <div :if={@plan && @plan.steps != []} id="plan-preview">
           <div class="mb-2 flex items-center justify-between">
             <h3 class="font-medium">{strategy_name(@plan.strategy)}: first steps</h3>
+            <span
+              :if={@plan.strategy == @current}
+              class="flex items-center gap-1 text-sm text-base-content/80"
+              id="current-path-note"
+            >
+              <.icon name="hero-check-circle" class="size-4 text-success" /> You follow this path
+            </span>
             <button
+              :if={@plan.strategy != @current}
               type="button"
               class="btn btn-sm btn-primary"
               phx-click={if @has_active?, do: "ask_confirm", else: "start_path"}
@@ -177,6 +186,7 @@ defmodule SkillPathWeb.PathComponents do
   attr :logging, :integer, default: nil, doc: "id of the step whose log-time form is open"
   attr :pane, :map, required: true, doc: "the selected step, its sessions and edit state"
   attr :ai, :map, default: %{}, doc: "running and finished AI jobs, see `SkillPathWeb.AIAsync`"
+  attr :utc_offset, :integer, default: 0, doc: "the learner's clock, see `SkillPathWeb.LocalTime`"
 
   def active_path_card(assigns) do
     assigns = assign(assigns, :status, path_status(assigns.path, assigns.progress, assigns.week, assigns.session))
@@ -233,13 +243,19 @@ defmodule SkillPathWeb.PathComponents do
         </div>
 
         <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4" id="path-stats">
-          <.stat label="Studied" value={duration_text(@progress.done_minutes)} />
-          <.stat label="Left to learn" value={duration_text(@progress.remaining_minutes)} />
+          <.stat id="stat-studied" label="Studied" value={duration_text(@progress.studied_minutes)} />
           <.stat
+            id="stat-left"
+            label="Left to learn"
+            value={duration_text(@progress.remaining_minutes)}
+          />
+          <.stat
+            id="stat-sessions"
             label={"Sessions of #{duration_text(@minutes_per_day)}"}
             value={ceil(@progress.remaining_minutes / @minutes_per_day)}
           />
           <.stat
+            id="stat-finish"
             label="Finish"
             value={
               if @progress.finish_date,
@@ -288,6 +304,7 @@ defmodule SkillPathWeb.PathComponents do
             <.step_pane
               :if={@pane.step}
               pane={@pane}
+              utc_offset={@utc_offset}
               pace={@progress.pace}
               minutes_per_day={@minutes_per_day}
               can_start?={is_nil(@session) and @status != :paused}
@@ -335,7 +352,7 @@ defmodule SkillPathWeb.PathComponents do
               <ul class="mt-1 space-y-2">
                 <li :for={revision <- @path.revisions}>
                   <p>
-                    {Calendar.strftime(revision.inserted_at, "%d %b %Y %H:%M")}: {revision.summary}
+                    {LocalTime.format(revision.inserted_at, @utc_offset, "%d %b %Y %H:%M")}: {revision.summary}
                   </p>
                   <p :if={revision.added != []} class="text-base-content/80">
                     Added: {Enum.join(revision.added, "; ")}
@@ -666,6 +683,7 @@ defmodule SkillPathWeb.PathComponents do
   attr :running?, :boolean, required: true
   attr :logging, :integer, default: nil
   attr :coach, :map, default: nil, doc: "the step coach job for this step, if one ran"
+  attr :utc_offset, :integer, default: 0
 
   defp step_pane(assigns) do
     assigns =
@@ -812,8 +830,9 @@ defmodule SkillPathWeb.PathComponents do
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="font-medium">
-              {Calendar.strftime(session.started_at, "%a %d %b, %H:%M")}–{Calendar.strftime(
+              {LocalTime.format(session.started_at, @utc_offset, "%a %d %b, %H:%M")}–{LocalTime.format(
                 session.ended_at,
+                @utc_offset,
                 "%H:%M"
               )}
             </span>
@@ -1209,12 +1228,13 @@ defmodule SkillPathWeb.PathComponents do
   defp pace_text(pace) when pace < 0.95, do: "#{round((1 - pace) * 100)}% less time than"
   defp pace_text(_pace), do: "about as long as"
 
+  attr :id, :string, required: true
   attr :label, :string, required: true
   attr :value, :any, required: true
 
   defp stat(assigns) do
     ~H"""
-    <div class="rounded-box bg-base-200 px-3 py-2">
+    <div class="rounded-box bg-base-200 px-3 py-2" id={@id}>
       <dt class="text-xs text-base-content/80">{@label}</dt>
       <dd class="text-lg font-semibold">{@value}</dd>
     </div>

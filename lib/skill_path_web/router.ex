@@ -21,11 +21,13 @@ defmodule SkillPathWeb.Router do
 
     get "/", PageController, :home
 
-    live "/profiles", ProfileLive.Index, :index
-    live "/profiles/:id", ProfileLive.Show, :show
-    live "/profiles/:id/welcome", ProfileLive.Welcome, :welcome
-    live "/profiles/:id/sources", ProfileLive.Sources, :sources
-    live "/ai", AILive, :index
+    live_session :default, on_mount: [SkillPathWeb.LiveSandbox, SkillPathWeb.LocalTime] do
+      live "/profiles", ProfileLive.Index, :index
+      live "/profiles/:id", ProfileLive.Show, :show
+      live "/profiles/:id/welcome", ProfileLive.Welcome, :welcome
+      live "/profiles/:id/sources", ProfileLive.Sources, :sources
+      live "/ai", AILive, :index
+    end
   end
 
   # Other scopes may use custom stacks.

@@ -28,7 +28,8 @@ import topbar from "../vendor/topbar"
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
-  params: {_csrf_token: csrfToken},
+  // The server shows times in the learner's clock time (SkillPathWeb.LocalTime).
+  params: {_csrf_token: csrfToken, utc_offset: -new Date().getTimezoneOffset()},
   hooks: {...colocatedHooks},
 })
 

@@ -20,7 +20,10 @@ if System.get_env("PHX_SERVER") do
   config :skill_path, SkillPathWeb.Endpoint, server: true
 end
 
-config :skill_path, SkillPathWeb.Endpoint, http: [port: String.to_integer(System.get_env("PORT", "4000"))]
+# Tests keep the port from config/test.exs, so browser tests never collide with a running dev server.
+if config_env() != :test do
+  config :skill_path, SkillPathWeb.Endpoint, http: [port: String.to_integer(System.get_env("PORT", "4000"))]
+end
 
 if config_env() == :dev do
   # Reload browser tabs when matching files change.

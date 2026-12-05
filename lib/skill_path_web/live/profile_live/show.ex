@@ -380,7 +380,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
       {:noreply,
        socket
        |> assign(:logging_step_id, nil)
-       |> put_flash(:info, "Logged #{session.minutes} min.")
+       |> put_flash(:info, "Logged #{duration_text(session.minutes)}.")
        |> load_profile(socket.assigns.profile.id)}
     else
       _invalid ->
@@ -410,7 +410,10 @@ defmodule SkillPathWeb.ProfileLive.Show do
       {:ok, session} ->
         {:noreply,
          socket
-         |> put_flash(:info, "Logged #{session.minutes} min. When you can do what the step says, mark it done.")
+         |> put_flash(
+           :info,
+           "Logged #{duration_text(session.minutes)}. When you can do what the step says, mark it done."
+         )
          |> load_profile(socket.assigns.profile.id)}
 
       _not_running ->
@@ -860,7 +863,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
         body:
           "Finished steps stay. Steps left to do are replaced: #{length(diff.added)} added, " <>
             "#{length(diff.removed)} no longer needed.",
-        items: Enum.map(diff.added, &"+ #{&1.title}") ++ Enum.map(diff.removed, &"− #{&1.title}"),
+        items: Enum.map(diff.added, &"New: #{&1.title}") ++ Enum.map(diff.removed, &"No longer needed: #{&1.title}"),
         confirm_label: "Update path",
         run: :replan
       }
@@ -1274,6 +1277,9 @@ defmodule SkillPathWeb.ProfileLive.Show do
   # Maps form input to a known level without creating atoms from user input.
   defp parse_level(value), do: Enum.find(Level.all(), :intermediate, &(Atom.to_string(&1) == value))
 
+  defp goals_phrase(1), do: "your goal"
+  defp goals_phrase(count), do: "your #{count} goals"
+
   defp error_text(changeset) do
     changeset
     |> Ecto.Changeset.traverse_errors(fn {msg, opts} ->
@@ -1370,7 +1376,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
           <.next_card
             :if={@gaps.gaps != []}
             title="Next: see your gaps"
-            text={"#{length(@gaps.gaps)} skills to learn for this goal."}
+            text={"#{length(@gaps.gaps)} skills to learn for #{goals_phrase(Profiles.open_goal_count(@profile))}."}
             tab="gaps"
             profile={@profile}
           />
@@ -1410,6 +1416,7 @@ defmodule SkillPathWeb.ProfileLive.Show do
           changes={@changes}
           pane={@pane}
           ai={@ai}
+          utc_offset={@utc_offset}
           logging={@logging_step_id}
           session={@session}
           week={@week}
